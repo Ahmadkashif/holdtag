@@ -1,0 +1,125 @@
+// Everything that can happen to an account. Routes, the patient's link and the sample all go through here.
+import { addDays, check, gate } from "../engine/check.ts";
+import { guess, readRows, table, type Column } from "../engine/placements.ts";
+import { db } from "../server/db.ts";
+import { Oops } from "../server/errors.ts";
+import { assertRoom } from "../server/plans.ts";
+import { getHospital, listHospitals, placeOf, policyOf, type Desk } from "./hospitals.ts";
+import { type AgencyRow, type Answers, type Apply, type BatchRow, type Box, HELD, type HospitalRow, type Move, type NewAgency, PAY, type PlacementRow, type Say, type Sorted, type State } from "./types.ts";
+import { today } from "./words.ts";
+
+const NAME = "That account", QUIET = 30;
+export const getAccount = (ws: Pick<Desk, "data">, id: string) => ws.data.get<PlacementRow>("placement", id, NAME);
+export const answersOf = (p: PlacementRow) => (p.answers ? (JSON.parse(p.answers) as Answers) : null);
+export const agencyOf = (ws: Pick<Desk, "data">) => ws.data.list<AgencyRow>("agency", { limit: 1 })[0] ?? null;
+export function setAgency(ws: Desk, g: NewAgency): AgencyRow {
+  const old = agencyOf(ws), row = { sender: g.sender, full_name: g.fullName, phone: g.phone, email: g.email, address: g.address, wording: g.wording };
+  const now = old ? ws.data.update<AgencyRow>("agency", old.id, row) : ws.data.insert<AgencyRow>("agency", row);
+  ws.record("agency.changed", g.fullName, old?.wording, g.wording); return now;
+}
+
+/** Which pile an account belongs in today. */
+export function sort(p: PlacementRow, h: HospitalRow, on = today()): Sorted {
+  const g = gate(p.first_bill, policyOf(h), !!h.nonprofit, on), asked = p.state === "asked";
+  const again = asked && !!p.asked_on && addDays(p.asked_on, QUIET) <= on;
+  const box: Box = p.state === "answered" ? "send" : p.state === "sent" ? "waiting" : p.state === "free" ? "free" : p.state === "wrong" ? "wrong" : asked ? "asked"
+    : p.state !== "new" ? "checked" : g.gate === "nopolicy" || g.gate === "undated" ? "fix" : g.gate === "late" ? "late" : "ask";
+  return { ...p, ...g, box, again };
+}
+export function sorted(ws: Pick<Desk, "id" | "data">): (Sorted & { hospital: string })[] {
+  const hs = new Map(listHospitals(ws).map((h) => [h.id, h])), on = today();
+  return (db().prepare("select * from placement where workspace_id = ? order by created_at desc, ref").all(ws.id) as PlacementRow[]).map((p) => { const h = hs.get(p.hospital_id)!; return { ...sort(p, h, on), hospital: h.name }; });
+}
+
+/** Adds a placement file. A hospital we haven't seen is added too, and its accounts wait until its policy is approved. */
+export function addBatch(ws: Desk, name: string, text: string, given: Partial<Record<Column, number>>, hospitalId?: string) {
+  const rows = table(text); if (rows.length < 2) throw new Oops(400, "That file has no accounts in it.");
+  const map = Object.keys(given).length ? given : guess(rows[0]!);
+  for (const c of ["ref", "patient", "born", "balance"] as const) if (map[c] === undefined) throw new Oops(400, "Choose the columns for the account number, name, date of birth and balance.");
+  const one = hospitalId ? getHospital(ws, hospitalId) : null;
+  if (!one && map.hospital === undefined) throw new Oops(400, "Choose the hospital, or the column that names it.");
+  const { good, bad } = readRows(rows, map, today());
+  const known = new Map(listHospitals(ws).map((h) => [h.name.toLowerCase(), h.id]));
+  return db().transaction(() => {
+    const seen = db().prepare("select 1 from placement where workspace_id = ? and hospital_id = ? and ref = ?"), twice: string[] = [], added: string[] = [];
+    const ready = good.flatMap((r, i) => {
+      if (!one && !r.hospital) { bad.push({ line: i + 2, what: `Account ${r.ref} has no hospital` }); return []; }
+      const key = r.hospital.toLowerCase(); let id = one?.id ?? known.get(key);
+      if (!id) { id = ws.data.insert<HospitalRow>("hospital", { name: r.hospital }).id; known.set(key, id); added.push(r.hospital); }
+      if (seen.get(ws.id, id, r.ref)) { twice.push(r.ref); return []; }
+      return [{ ...r, hospitalId: id }];
+    });
+    if (!ready.length) throw new Oops(400, twice.length ? "Every account in this file is already here." : `No account in this file could be read. ${bad[0] ? `Line ${bad[0].line}: ${bad[0].what}.` : ""}`);
+    assertRoom(ws.id, "accounts", { adding: ready.length });
+    const batch = ws.data.insert<BatchRow>("batch", { name, accounts: ready.length, created_by: ws.userName });
+    for (const r of ready) ws.data.insert("placement", { batch_id: batch.id, hospital_id: r.hospitalId, ref: r.ref, patient: r.patient, born: r.born, balance_cents: r.balanceCents, first_bill: r.firstBill, insured: r.insured });
+    ws.record("file.added", name, undefined, `${ready.length} accounts`);
+    return { batch, added: ready.length, bad, twice: twice.length, hospitals: added };
+  })();
+}
+export function removeBatch(ws: Desk, id: string, sure = false) {
+  const b = ws.data.get<BatchRow>("batch", id, "That file"), used = (db().prepare("select count(*) n from placement where workspace_id = ? and batch_id = ? and state <> 'new'").get(ws.id, id) as { n: number }).n;
+  if (used && !sure) throw new Oops(409, `${used} of these accounts have already been asked. Deleting them deletes that record too.`, "used");
+  db().prepare("delete from share where workspace_id = ? and kind = 'placement' and record_id in (select id from placement where workspace_id = ? and batch_id = ?)").run(ws.id, ws.id, id);
+  ws.data.remove("batch", id); ws.record("file.deleted", b.name, `${b.accounts} accounts`);
+}
+
+const can = (p: PlacementRow, from: State[], what: string) => { if (!from.includes(p.state)) throw new Oops(409, `${what} This account has moved on. Reload the page.`, "moved"); };
+const OPEN: State[] = ["new", "asked", "silent", "passed", "declined"];
+
+/** Lays the answers beside the approved policy. Used for the link and for a phone call. */
+export function answersFor(h: HospitalRow, p: PlacementRow, say: Say, by: string): Answers {
+  const policy = policyOf(h); if (!policy) throw new Oops(409, "This hospital has no approved policy yet.");
+  const family = { people: say.people, income: Math.round(say.paid * PAY[say.pay][1]), insured: say.insured }, place = placeOf(h);
+  return { family, pay: say.pay, paid: say.paid, check: check(policy, family, p.balance_cents, place), policy, place, by };
+}
+/** The change that puts the hold on. */
+export function applying(p: PlacementRow, contact: Apply): Partial<PlacementRow> {
+  const a = answersOf(p); if (!a) throw new Oops(409, "Answer the three questions first.");
+  can(p, OPEN, "An application is already on its way."); 
+  return { state: "answered", answers: JSON.stringify({ ...a, contact }), answered_at: new Date().toISOString(), held_on: today() };
+}
+export function saying(h: HospitalRow, p: PlacementRow, say: Say, by: string): Partial<PlacementRow> {
+  can(p, OPEN, "The answers are locked because an application is on its way.");
+  return { answers: JSON.stringify(answersFor(h, p, say, by)), ...(p.state === "asked" ? {} : { state: "asked", asked_on: today(), asked_how: by === "patient" ? "link" : "phone" }) };
+}
+
+export function move(ws: Desk, id: string, m: Move): PlacementRow {
+  const p = getAccount(ws, id), h = getHospital(ws, p.hospital_id), on = today();
+  const save = (change: Partial<PlacementRow>, action: string, before?: unknown, after?: unknown) => { const row = ws.data.update<PlacementRow>("placement", id, change); ws.record(action, `${p.ref}, ${p.patient}`, before, after); return row; };
+  const past = (d: string, floor: string | null) => { if (d > on) throw new Oops(400, "That day is in the future."); if (floor && d < floor) throw new Oops(400, "That day is before the step that came first."); };
+  switch (m.do) {
+    case "phone": return save(saying(h, p, m, ws.userName), "account.asked", undefined, "By phone");
+    case "apply": return save(applying(p, m), "account.held");
+    case "decline": can(p, ["new", "asked", "silent", "passed"], ""); return save({ state: "declined" }, "account.declined");
+    case "silent": can(p, ["asked"], ""); return save({ state: "silent" }, "account.silent");
+    case "passed": can(p, ["new"], ""); if (sort(p, h).box !== "late") throw new Oops(409, "The time to apply has not run out."); return save({ state: "passed" }, "account.passed");
+    case "again": can(p, ["asked", "silent", "wrong", "declined", "passed"], ""); return save({ state: "new", asked_on: null, asked_how: null, answers: null }, "account.reopened");
+    case "sent": can(p, ["answered"], ""); past(m.on, p.held_on); return save({ state: "sent", sent_on: m.on, sent_how: m.how }, "account.sent", undefined, { on: m.on, how: m.how });
+    case "decided": {
+      can(p, m.what === "withdrawn" ? HELD : ["sent"], "Record that the papers were sent first."); past(m.on, p.sent_on ?? p.held_on);
+      if (m.what === "part" && (m.owedCents === null || m.owedCents < 1 || m.owedCents >= p.balance_cents)) throw new Oops(400, "Give what is still owed. It must be less than the balance and more than zero.");
+      return save({ state: m.what, decided_on: m.on, owed_cents: m.what === "free" ? 0 : m.what === "part" ? m.owedCents : p.balance_cents }, "account.decided", undefined, { on: m.on, what: m.what, owedCents: m.owedCents });
+    }
+    case "undo": {
+      if (p.state === "sent") return save({ state: "answered", sent_on: null, sent_how: null }, "account.undone", "sent");
+      if (["free", "part", "no", "withdrawn"].includes(p.state)) return save({ state: p.sent_on ? "sent" : "answered", decided_on: null, owed_cents: null }, "account.undone", p.state);
+      throw new Oops(409, "There is nothing to undo here.");
+    }
+    case "fix": {
+      if (m.born >= on) throw new Oops(400, "Check the date of birth."); if (m.firstBill && m.firstBill > on) throw new Oops(400, "The first bill can't be in the future.");
+      const money = m.balanceCents !== p.balance_cents || m.insured !== (p.insured === null ? null : !!p.insured);
+      if (money && !OPEN.includes(p.state)) throw new Oops(409, "The balance is locked because an application is on its way.");
+      return save({ patient: m.patient, born: m.born, balance_cents: m.balanceCents, first_bill: m.firstBill, insured: m.insured === null ? null : Number(m.insured), note: m.note, ...(m.balanceCents !== p.balance_cents ? { answers: null } : {}) }, "account.changed", { balance: p.balance_cents, firstBill: p.first_bill }, { balance: m.balanceCents, firstBill: m.firstBill });
+    }
+  }
+}
+
+/** Called before a link is made. A link needs an approved policy and the agency's own wording. */
+export function readyForLink(ws: Pick<Desk, "data">, id: string) {
+  const p = getAccount(ws, id), h = getHospital(ws, p.hospital_id);
+  if (!agencyOf(ws)) throw new Oops(409, "First add your agency's details and wording in Settings.", "no_agency");
+  if (!policyOf(h)) throw new Oops(409, `First approve the policy of ${h.name}.`, "no_policy");
+  if (p.state === "wrong") throw new Oops(409, "This link reached the wrong person. Check the contact details, then reopen the account.");
+}
+export function linked(ws: Desk, id: string) { const p = getAccount(ws, id); if (["new", "silent", "passed", "declined"].includes(p.state)) { ws.data.update("placement", id, { state: "asked", asked_on: today(), asked_how: "link" }); ws.record("account.asked", `${p.ref}, ${p.patient}`, undefined, "By link"); } }
