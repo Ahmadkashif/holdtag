@@ -1,0 +1,10 @@
+import type { Metadata } from "next";
+import { history } from "@/server/audit";
+import { pageWorkspace } from "@/server/page";
+export const metadata: Metadata = { title: "History" };
+const says: Record<string, string> = { "workspace.created": "made the workspace", "workspace.exported": "downloaded the workspace", "file.added": "added a file", "file.deleted": "deleted a file", "agency.changed": "saved the agency's details and notice", "hospital.added": "added a hospital", "hospital.changed": "changed a hospital", "hospital.deleted": "deleted a hospital", "policy.added": "added a policy file", "policy.approved": "approved the policy", "form.added": "added the hospital's form", "form.matched": "matched the hospital's form", "form.removed": "removed the hospital's form", "account.asked": "asked the patient", "account.held": "started an application and the hold", "account.sent": "sent the application", "account.decided": "recorded the hospital's decision", "account.declined": "recorded that the patient chose not to apply", "account.silent": "recorded no answer", "account.passed": "marked an account past its time as checked", "account.reopened": "opened an account again", "account.undone": "took a step back", "account.changed": "corrected an account", "account.wrong": "said the link reached the wrong person", "patient.opened": "opened the link", "patient.answered": "answered the questions", "link.made": "made a patient link", "link.renewed": "replaced a patient link", "link.stopped": "switched off a patient link" };
+export default async function Page() {
+  const ws = await pageWorkspace();
+  return <><h1>History</h1><p>The last 200 changes. Incomes are left out here on purpose. The full record is in the export.</p>
+    <ul className="log">{history(ws.id, { count: 200 }).map((h) => <li key={h.id}><time dateTime={h.at}>{h.at.slice(0, 16).replace("T", " ")} UTC</time> <b>{h.user_name}</b> {says[h.action] ?? h.action.replace(".", " ")}{h.subject && h.subject !== "placement" && `: ${h.subject}`}</li>)}</ul></>;
+}

@@ -1,0 +1,4 @@
+Account,Patient,Date of birth,Balance,First bill,Hospital,Insured
+A-1001,Jordan Sample,1980-03-09,2340.00,2026-11-02,Example General Hospital,no
+A-1002,Riley Example,1975-12-01,880.50,2026-10-15,Example General Hospital,yes
+A-1003,Casey Placeholder,1992-07-21,5125.75,2026-09-28,Sample Valley Medical Center,
