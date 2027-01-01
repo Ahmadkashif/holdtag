@@ -96,7 +96,8 @@ const changes = (p: PlacementRow, change: Partial<PlacementRow>) => Object.entri
 export function move(ws: Desk, id: string, m: Move): PlacementRow {
   const p = getAccount(ws, id), h = getHospital(ws, p.hospital_id), on = today(ws);
   const save = (change: Partial<PlacementRow>, action: string, before: unknown = p.state === "new" ? undefined : p.state, after?: unknown) => { if (m.do === "fix" ? changes(p, change) : p.finished_at && ["phone", "again", "undo"].includes(m.do)) keepAccount(ws, p); const row = ws.data.update<PlacementRow>("placement", id, change); ws.record(action, `${p.ref}, ${p.patient}`, before, after); return row; };
-  const past = (d: string, floor: string | null) => { if (d > on) throw new Oops(400, "That day is in the future."); if (floor && d < floor) throw new Oops(400, "That day is before the step that came first."); };
+  // Today is always taken: after a move to a zone further west, a day saved this evening can still be to come.
+  const past = (d: string, floor: string | null) => { if (d > on) throw new Oops(400, "That day is in the future."); if (floor && d < floor && d !== on) throw new Oops(400, "That day is before the step that came first."); };
   switch (m.do) {
     case "phone": return save(saying(h, p, m, ws.userName, on), "account.asked", undefined, "By phone");
     case "apply": return save(applying(p, m, on), "account.held");
@@ -116,7 +117,7 @@ export function move(ws: Desk, id: string, m: Move): PlacementRow {
       throw new Oops(409, "There is nothing to undo here.");
     }
     case "fix": {
-      if (m.born >= on) throw new Oops(400, "Check the date of birth."); if (m.firstBill && m.firstBill > on) throw new Oops(400, "The first bill can't be in the future.");
+      if (m.born >= on) throw new Oops(400, "Check the date of birth."); if (m.firstBill && m.firstBill !== p.first_bill && m.firstBill > on) throw new Oops(400, "The first bill can't be in the future.");
       const money = m.balanceCents !== p.balance_cents || m.insured !== (p.insured === null ? null : !!p.insured);
       if (money && !OPEN.includes(p.state)) throw new Oops(409, "The balance is locked because an application is on its way.");
       return save({ patient: m.patient, born: m.born, balance_cents: m.balanceCents, first_bill: m.firstBill, insured: m.insured === null ? null : Number(m.insured), note: m.note, ...(m.balanceCents !== p.balance_cents ? { answers: null } : {}) }, "account.changed", { balance: p.balance_cents, firstBill: p.first_bill }, { balance: m.balanceCents, firstBill: m.firstBill });
