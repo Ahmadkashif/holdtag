@@ -13,7 +13,7 @@ test("a member can't delete the policy file or the form of an approved hospital"
     expect((await m.call("DELETE", `/api/files/${id}`)).status).toBe(409);
     expect((await o.get(`/api/files/${id}`)).status).toBe(200);
   }
-  // The hospital's own page still takes a form away.
+  // The hospital's own page still takes a form away. The file stays with the papers it had before.
   await o.ok("DELETE", `${h}/form`);
-  expect((await o.get(`/api/files/${hospital.form_file}`)).status).toBe(404);
+  expect((await o.get(`/api/files/${hospital.form_file}`)).status).toBe(200); expect((await o.ok("GET", h)).hospital.form_file).toBeNull();
 });

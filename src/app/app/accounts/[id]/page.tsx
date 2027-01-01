@@ -6,6 +6,7 @@ import { Do, ShareLink } from "@/client/account-forms";
 import { federal } from "@/engine/check";
 import { agencyOf, answersOf, sort } from "@/product/accounts";
 import { getHospital, policyOf } from "@/product/hospitals";
+import { pastAccounts } from "@/product/kept";
 import { askWords, outcome, policyWords } from "@/product/papers";
 import { BOX, type PlacementRow } from "@/product/types";
 import { many, money, niceDate } from "@/product/words";
@@ -14,7 +15,7 @@ import { getShare } from "@/server/share";
 export const metadata: Metadata = { title: "Account" };
 export default async function Page({ params }: PageProps<"/app/accounts/[id]">) {
   const ws = await pageWorkspace(), found = ws.data.find<PlacementRow>("placement", (await params).id); if (!found) notFound();
-  const h = getHospital(ws, found.hospital_id), p = sort(found, h), a = answersOf(p), agency = agencyOf(ws), link = getShare(ws, "placement", p.id), ready = !!policyOf(h), held = p.box === "send" || p.box === "waiting", path = `/api/accounts/${p.id}`;
+  const h = getHospital(ws, found.hospital_id), p = sort(found, h), a = answersOf(p), agency = agencyOf(ws), link = getShare(ws, "placement", p.id), ready = !!policyOf(h), held = p.box === "send" || p.box === "waiting", path = `/api/accounts/${p.id}`, past = pastAccounts(ws, p.id);
   const open = ["new", "asked", "silent", "passed", "declined"].includes(p.state), step = (body: object, words: string, confirm?: string) => <Do path={path} method="PATCH" body={body} confirm={confirm}>{words}</Do>;
   return <><p className="crumb"><Link href={`/app?pile=${p.box}`}>{BOX[p.box].name}</Link></p>
     <div className="letter" data-held={held || undefined}><div className="pane"><h1>{p.patient}</h1><p>{p.ref}, <Link href={`/app/hospitals/${h.id}`}>{h.name}</Link></p><p className="owes"><b>{money(p.owed_cents ?? p.balance_cents)}</b>{p.owed_cents !== null && p.owed_cents !== p.balance_cents && <> <s>{money(p.balance_cents)}</s></>}</p></div>
@@ -32,5 +33,6 @@ export default async function Page({ params }: PageProps<"/app/accounts/[id]">) 
       {held && link && <section className="card" aria-labelledby="link"><h2 id="link">The patient&apos;s link</h2><p>It now shows where the application stands.</p><ShareLink kind="placement" id={p.id} link={link} /></section>}
       {(open || held) && <section className="card" aria-labelledby="else"><h2 id="else">Something else happened</h2><ul className="plainrows">{["new", "asked", "silent", "passed"].includes(p.state) && <li>The patient doesn&apos;t want to apply. {step({ do: "decline" }, "Record it", "Record that the patient chose not to apply?")}</li>}{p.state === "asked" && <li>You asked, and no answer came. {step({ do: "silent" }, "Record it", "Record that there was no answer?")}</li>}{p.box === "late" && <li>The time to apply is over. {step({ do: "passed" }, "Mark as checked", "Mark as checked without asking?")}</li>}{p.state === "answered" && <li>The patient took the application back. {step({ do: "decided", what: "withdrawn", on: new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date()) }, "Record it", "Record it and take the hold off?")}</li>}{p.state === "sent" && <li>It was not sent after all. {step({ do: "undo" }, "Undo")}</li>}{["silent", "passed", "declined"].includes(p.state) && <li>Start over with this account. {step({ do: "again" }, "Open it again")}</li>}</ul></section>}
       <section className="card" aria-labelledby="det"><h2 id="det">Details</h2>{p.note && <p>{p.note}</p>}<details open={p.gate === "undated"}><summary>Correct the account</summary><FixForm now={p} /></details></section>
+      {past.length > 0 && <section className="card" aria-labelledby="past"><h2 id="past">What it said before</h2>{past.map((x) => { const said = answersOf(x.was); return <details key={x.id}><summary>{outcome(x.was)}</summary><p>Changed by {x.by}, {niceDate(x.at)}.</p><p>{x.was.patient}, born {niceDate(x.was.born)}. Balance {money(x.was.balance_cents)}. First bill {x.was.first_bill ? niceDate(x.was.first_bill) : "not known"}.</p>{x.was.note && <p>{x.was.note}</p>}{said && <p>{many(said.family.people, "person", "people")} at home, {money(Math.round(said.family.income * 100))} a year before tax, {said.family.insured ? "with insurance" : "no insurance"}.</p>}</details>; })}</section>}
     </div></div></>;
 }

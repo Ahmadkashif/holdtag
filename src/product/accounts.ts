@@ -4,6 +4,9 @@ import { guess, readRows, table, type Column } from "../engine/placements.ts";
 import { db } from "../server/db.ts";
 import { Oops } from "../server/errors.ts";
 import { assertRoom } from "../server/plans.ts";
+import type { Workspace } from "../server/workspace.ts";
+import { assertCanDelete } from "./finished.ts";
+import { FILE, keepAccount } from "./kept.ts";
 import { getHospital, listHospitals, placeOf, policyOf, type Desk } from "./hospitals.ts";
 import { type AgencyRow, type Answers, type Apply, type BatchRow, type Box, HELD, type HospitalRow, type Move, type NewAgency, PAY, type PlacementRow, type Say, type Sorted, type State } from "./types.ts";
 import { today } from "./words.ts";
@@ -15,7 +18,7 @@ export const agencyOf = (ws: Pick<Desk, "data">) => ws.data.list<AgencyRow>("age
 export function setAgency(ws: Desk, g: NewAgency): AgencyRow {
   const old = agencyOf(ws), row = { sender: g.sender, full_name: g.fullName, phone: g.phone, email: g.email, address: g.address, wording: g.wording };
   const now = old ? ws.data.update<AgencyRow>("agency", old.id, row) : ws.data.insert<AgencyRow>("agency", row);
-  ws.record("agency.changed", g.fullName, old?.wording, g.wording); return now;
+  ws.record("agency.changed", g.fullName, old && { ...g, sender: old.sender, fullName: old.full_name, phone: old.phone, email: old.email, address: old.address, wording: old.wording }, g); return now;
 }
 
 /** Which pile an account belongs in today. */
@@ -57,11 +60,16 @@ export function addBatch(ws: Desk, name: string, text: string, given: Partial<Re
     return { batch, added: ready.length, bad, twice: twice.length, hospitals: added };
   })();
 }
-export function removeBatch(ws: Desk, id: string, sure = false) {
+/** When the first of its accounts was finished. Deleting the file would take that record along. */
+export const batchDone = (ws: Pick<Desk, "id">, id: string) => db().prepare("select min(finished_at) finished_at from placement where workspace_id = ? and batch_id = ?").get(ws.id, id) as { finished_at: string | null };
+export function removeBatch(ws: Desk & Pick<Workspace, "role">, id: string, sure = false) {
   const b = ws.data.get<BatchRow>("batch", id, "That file"), used = (db().prepare("select count(*) n from placement where workspace_id = ? and batch_id = ? and state <> 'new'").get(ws.id, id) as { n: number }).n;
+  assertCanDelete(ws, batchDone(ws, id), FILE);
   if (used && !sure) throw new Oops(409, `${used} of these accounts have already been asked. Deleting them deletes that record too.`, "used");
+  // Names, birthdays and incomes go with the file, as the privacy page says.
+  const done = db().prepare("select ref, state, asked_on, held_on, sent_on, sent_how, decided_on, owed_cents from placement where workspace_id = ? and batch_id = ? and finished_at is not null order by ref").all(ws.id, id);
   db().prepare("delete from share where workspace_id = ? and kind = 'placement' and record_id in (select id from placement where workspace_id = ? and batch_id = ?)").run(ws.id, ws.id, id);
-  ws.data.remove("batch", id); ws.record("file.deleted", b.name, `${b.accounts} accounts`);
+  ws.data.remove("batch", id); ws.record("file.deleted", b.name, done.length ? { accounts: b.accounts, finished: done } : `${b.accounts} accounts`);
 }
 
 const can = (p: PlacementRow, from: State[], what: string) => { if (!from.includes(p.state)) throw new Oops(409, `${what} This account has moved on. Reload the page.`, "moved"); };
@@ -84,9 +92,10 @@ export function saying(h: HospitalRow, p: PlacementRow, say: Say, by: string): P
   return { answers: JSON.stringify(answersFor(h, p, say, by)), ...(p.state === "asked" ? {} : { state: "asked", asked_on: today(), asked_how: by === "patient" ? "link" : "phone" }) };
 }
 
+const changes = (p: PlacementRow, change: Partial<PlacementRow>) => Object.entries(change).some(([k, v]) => p[k as keyof PlacementRow] !== v);
 export function move(ws: Desk, id: string, m: Move): PlacementRow {
   const p = getAccount(ws, id), h = getHospital(ws, p.hospital_id), on = today();
-  const save = (change: Partial<PlacementRow>, action: string, before?: unknown, after?: unknown) => { const row = ws.data.update<PlacementRow>("placement", id, change); ws.record(action, `${p.ref}, ${p.patient}`, before, after); return row; };
+  const save = (change: Partial<PlacementRow>, action: string, before: unknown = p.state === "new" ? undefined : p.state, after?: unknown) => { if (m.do === "fix" ? changes(p, change) : p.finished_at && ["phone", "again", "undo"].includes(m.do)) keepAccount(ws, p); const row = ws.data.update<PlacementRow>("placement", id, change); ws.record(action, `${p.ref}, ${p.patient}`, before, after); return row; };
   const past = (d: string, floor: string | null) => { if (d > on) throw new Oops(400, "That day is in the future."); if (floor && d < floor) throw new Oops(400, "That day is before the step that came first."); };
   switch (m.do) {
     case "phone": return save(saying(h, p, m, ws.userName), "account.asked", undefined, "By phone");
@@ -102,8 +111,8 @@ export function move(ws: Desk, id: string, m: Move): PlacementRow {
       return save({ state: m.what, decided_on: m.on, owed_cents: m.what === "free" ? 0 : m.what === "part" ? m.owedCents : p.balance_cents }, "account.decided", undefined, { on: m.on, what: m.what, owedCents: m.owedCents });
     }
     case "undo": {
-      if (p.state === "sent") return save({ state: "answered", sent_on: null, sent_how: null }, "account.undone", "sent");
-      if (["free", "part", "no", "withdrawn"].includes(p.state)) return save({ state: p.sent_on ? "sent" : "answered", decided_on: null, owed_cents: null }, "account.undone", p.state);
+      if (p.state === "sent") return save({ state: "answered", sent_on: null, sent_how: null }, "account.undone", { state: "sent", on: p.sent_on, how: p.sent_how });
+      if (["free", "part", "no", "withdrawn"].includes(p.state)) return save({ state: p.sent_on ? "sent" : "answered", decided_on: null, owed_cents: null }, "account.undone", { state: p.state, on: p.decided_on, owedCents: p.owed_cents });
       throw new Oops(409, "There is nothing to undo here.");
     }
     case "fix": {
@@ -122,4 +131,4 @@ export function readyForLink(ws: Pick<Desk, "data">, id: string) {
   if (!policyOf(h)) throw new Oops(409, `First approve the policy of ${h.name}.`, "no_policy");
   if (p.state === "wrong") throw new Oops(409, "This link reached the wrong person. Check the contact details, then reopen the account.");
 }
-export function linked(ws: Desk, id: string) { const p = getAccount(ws, id); if (["new", "silent", "passed", "declined"].includes(p.state)) { ws.data.update("placement", id, { state: "asked", asked_on: today(), asked_how: "link" }); ws.record("account.asked", `${p.ref}, ${p.patient}`, undefined, "By link"); } }
+export function linked(ws: Desk, id: string) { const p = getAccount(ws, id); if (["new", "silent", "passed", "declined"].includes(p.state)) { if (p.finished_at) keepAccount(ws, p); ws.data.update("placement", id, { state: "asked", asked_on: today(), asked_how: "link" }); ws.record("account.asked", `${p.ref}, ${p.patient}`, undefined, "By link"); } }
