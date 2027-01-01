@@ -1,13 +1,13 @@
-import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ApplyForm, AskForm, BornForm } from "@/client/account-actions";
 import { Do } from "@/client/account-forms";
+import { quiet } from "@/client/quiet";
 import { behind, hasPass, passName } from "@/product/patient";
 import { askWords, policyWords } from "@/product/papers";
 import type { PlacementRow } from "@/product/types";
 import { money, niceDate } from "@/product/words";
 import { pageShare } from "@/server/page";
-export const metadata: Metadata = { title: "A message for you", robots: "noindex" };
+export const metadata = quiet("A message for you");
 export default async function Page({ params }: PageProps<"/s/[token]">) {
   const { token } = await params, visit = await pageShare<PlacementRow>("placement", token), { row: p } = visit, { hospital: h, agency, policy, answers: a } = behind(visit), to = { path: `/api/shared/${token}`, method: "POST" };
   if (p.state === "wrong") return <main className="patient"><h1>Thank you</h1><p>We have noted that this message reached the wrong person. You can close this page.</p></main>;
