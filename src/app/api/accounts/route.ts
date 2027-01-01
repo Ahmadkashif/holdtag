@@ -1,12 +1,13 @@
 import { agencyOf, linked, readyForLink, sorted } from "@/product/accounts";
 import { HELD } from "@/product/types";
-import { csv, today } from "@/product/words";
+import { csv } from "@/product/words";
 import { api, download } from "@/server/api";
 import { Oops } from "@/server/errors";
 import { makeShare } from "@/server/share";
+import { today } from "@/server/zone";
 export const GET = api(({ ws, req }) => {
   const rows = sorted(ws), what = new URL(req.url).searchParams.get("as");
-  if (what === "holds") return download(csv([["Hospital", "Account", "On hold from", "State"], ...rows.filter((r) => HELD.includes(r.state)).map((r) => [r.hospital, r.ref, r.held_on, r.state === "sent" ? "With the hospital" : "Papers to send"])]), `On hold ${today()}.csv`, "text/csv; charset=utf-8");
+  if (what === "holds") return download(csv([["Hospital", "Account", "On hold from", "State"], ...rows.filter((r) => HELD.includes(r.state)).map((r) => [r.hospital, r.ref, r.held_on, r.state === "sent" ? "With the hospital" : "Papers to send"])]), `On hold ${today(ws)}.csv`, "text/csv; charset=utf-8");
   return { accounts: rows };
 });
 /** Makes a link for every account in "Ask first", up to 500 at a time, as a file for the agency's own mail or text system. */

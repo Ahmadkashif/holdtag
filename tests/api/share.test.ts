@@ -50,6 +50,14 @@ test("extending keeps the address", async () => {
   expect(new Date(link.expiresAt).getTime()).toBeGreaterThan(Date.now() + 399 * 86400_000);
 });
 
+test("the last day of a link goes by the workspace's zone", async () => {
+  const { p, ask } = await shared();
+  db().prepare("update share set expires_at = '2099-01-15T01:00:00.000Z', opened_at = '2027-01-14T20:00:00.000Z'").run();
+  expect((await ask("make")).link).toMatchObject({ until: "2099-01-14", opened: "2027-01-14" });
+  await p.ok("PUT", "/api/workspace/zone", { zone: "Asia/Tokyo" });
+  expect((await ask("make")).link).toMatchObject({ until: "2099-01-15", opened: "2027-01-15" });
+});
+
 test("a link stops when its record or workspace is deleted", async () => {
   const { p, note, token } = await shared();
   await p.ok("DELETE", `/api/batches/${note.batch}?sure=1`);

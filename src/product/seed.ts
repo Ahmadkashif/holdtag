@@ -5,7 +5,8 @@ import type { Scoped } from "../server/scoped.ts";
 import { addBatch, linked, move, setAgency } from "./accounts.ts";
 import { addHospital, approvePolicy, type Desk, getHospital, readingOf, setForm, setPolicy } from "./hospitals.ts";
 import { type Move, NewAgency, NewHospital, type PlacementRow } from "./types.ts";
-import { csv, today } from "./words.ts";
+import { today } from "../server/zone.ts";
+import { csv } from "./words.ts";
 
 /** A made-up policy in the layout that real ones use, so the reader has something to read. */
 export async function samplePolicy(hospital: string, table: string[][], more: string[]): Promise<Uint8Array> {
@@ -29,7 +30,7 @@ export async function sampleForm(hospital: string): Promise<Uint8Array> {
 /** Fills a sample workspace. Used by "try it with sample data" and by `npm run seed`. Every name, hospital and address is made up. */
 export async function seedSample({ id, data }: { id: string; data: Scoped }) {
   const ws: Desk = { id, userId: null, userName: "Sample Owner", data, record: (...a) => record({ workspaceId: id, userId: null, userName: "Sample Owner" }, ...a) };
-  const now = today(), ago = (n: number) => addDays(now, -n);
+  const now = today(ws), ago = (n: number) => addDays(now, -n);
   setAgency(ws, NewAgency.parse({ sender: "Sample Help Desk", fullName: "Sample Patient Accounts, a made-up agency", phone: "(555) 555-0142", email: "help@example.com", address: "PO Box 1, Sampleton", wording: "SAMPLE WORDING. Your agency puts its own notice here, as written by its own lawyer: who you are, what this message is for, and how to stop messages like it." }));
   const add = (name: string, state: string, x: object = {}) => addHospital(ws, NewHospital.parse({ name, state, phone: "(555) 555-0110", email: "assistance@example.com", address: "1 Example Way, Sampleton", papers: "Last two pay stubs or a letter about benefits. Last tax return, if there is one.", ...x })).id;
   const file = (name: string, bytes: Uint8Array) => ({ name, bytes });

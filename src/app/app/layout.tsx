@@ -6,6 +6,7 @@ import { Menu } from "@/client/menu";
 import { AppNav } from "@/client/site-menu";
 import { niceDate } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { dayOf } from "@/server/zone";
 import { standing } from "@/server/plans";
 export const metadata: Metadata = { robots: "noindex" };
 export default async function AppLayout({ children }: { children: ReactNode }) {
@@ -16,7 +17,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <header className="top"><a href="/app" aria-label="Holdtag, your accounts"><Brand /></a><Menu><AppNav account={!ws.sample} /><span className="who">{!ws.sample && <>{ws.name} <Do path="/api/auth/sign-out" then="/">Sign out</Do></>}</span></Menu></header>
       <main id="main" className="page">
         {state === "sample" && <p role="note" className="strip">Made-up sample data, deleted after 24 hours. <a href="/sign-up">Create an account for your own files</a></p>}
-        {state === "trial" && billing && <p role="note" className="strip">Free trial until {niceDate(trialEndsAt)}. <a href="/app/settings#plan">See plans</a></p>}
+        {state === "trial" && billing && <p role="note" className="strip">Free trial until {niceDate(dayOf(ws, trialEndsAt))}. <a href="/app/settings#plan">See plans</a></p>}
         {state === "ended" && <p role="note" className="strip">Your free trial has ended. You can still read and download everything. <a href="/app/settings#plan">Choose a plan to make changes</a></p>}
         {children}
       </main>

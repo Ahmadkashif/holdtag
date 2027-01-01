@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { DECIDED, PAY, SENT } from "@/product/choices";
-import { today } from "@/product/words";
 import { Field, Form } from "./form";
 import { send } from "./send";
 const reload = () => window.location.reload();
@@ -21,14 +20,14 @@ export function ApplyForm({ to, byPhone, body = {} }: { to: { path: string; meth
     {!byPhone && <Field label="Type your name to sign" name="signed" autoComplete="name" maxLength={120} hint="Signing says that what you told us is true as far as you know." />}</Form>;
 }
 const patch = (id: string, body: object) => send(`/api/accounts/${id}`, body, "PATCH");
-export function SentForm({ id }: { id: string }) {
-  return <Form button="Mark as sent" action={async (v) => { await patch(id, { do: "sent", on: v.on, how: v.how }); reload(); }}><div className="two"><Field label="Day it was sent" name="on" type="date" defaultValue={today()} max={today()} /><p data-part="field"><label htmlFor="how">How</label><select id="how" name="how">{Object.entries(SENT).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></p></div></Form>;
+export function SentForm({ id, today }: { id: string; today: string }) {
+  return <Form button="Mark as sent" action={async (v) => { await patch(id, { do: "sent", on: v.on, how: v.how }); reload(); }}><div className="two"><Field label="Day it was sent" name="on" type="date" defaultValue={today} max={today} /><p data-part="field"><label htmlFor="how">How</label><select id="how" name="how">{Object.entries(SENT).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></p></div></Form>;
 }
-export function DecidedForm({ id }: { id: string }) {
+export function DecidedForm({ id, today }: { id: string; today: string }) {
   const [what, setWhat] = useState("free");
   return <Form button="Record the decision" action={async (v) => { await patch(id, { do: "decided", on: v.on, what, owedCents: what === "part" ? cents(v.owed!) : null }); reload(); }}>
     <fieldset className="pick"><legend>What did the hospital decide?</legend>{Object.entries(DECIDED).map(([k, n]) => <label key={k}><input type="radio" name="what" value={k} checked={what === k} onChange={() => setWhat(k)} /> {n}</label>)}</fieldset>
-    <div className="two"><Field label="Day of the decision" name="on" type="date" defaultValue={today()} max={today()} />{what === "part" && <Field label="Still owed, in dollars" name="owed" inputMode="decimal" />}</div></Form>;
+    <div className="two"><Field label="Day of the decision" name="on" type="date" defaultValue={today} max={today} />{what === "part" && <Field label="Still owed, in dollars" name="owed" inputMode="decimal" />}</div></Form>;
 }
 export function FixForm({ now }: { now: { id: string; patient: string; born: string; balance_cents: number; first_bill: string | null; insured: number | null; note: string } }) {
   return <Form button="Save changes" action={async (v) => { await patch(now.id, { do: "fix", patient: v.patient, born: v.born, balanceCents: cents(v.balance!), firstBill: v.bill || null, insured: v.insured === "" ? null : v.insured === "yes", note: v.note }); reload(); }}>

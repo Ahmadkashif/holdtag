@@ -5,11 +5,11 @@ import { db } from "../server/db.ts";
 import { Oops } from "../server/errors.ts";
 import { assertRoom } from "../server/plans.ts";
 import type { Workspace } from "../server/workspace.ts";
+import { today } from "../server/zone.ts";
 import { assertCanDelete } from "./finished.ts";
 import { FILE, keepAccount } from "./kept.ts";
 import { getHospital, listHospitals, placeOf, policyOf, type Desk } from "./hospitals.ts";
 import { type AgencyRow, type Answers, type Apply, type BatchRow, type Box, HELD, type HospitalRow, type Move, type NewAgency, PAY, type PlacementRow, type Say, type Sorted, type State } from "./types.ts";
-import { today } from "./words.ts";
 
 const NAME = "That account", QUIET = 30;
 export const getAccount = (ws: Pick<Desk, "data">, id: string) => ws.data.get<PlacementRow>("placement", id, NAME);
@@ -22,7 +22,7 @@ export function setAgency(ws: Desk, g: NewAgency): AgencyRow {
 }
 
 /** Which pile an account belongs in today. */
-export function sort(p: PlacementRow, h: HospitalRow, on = today()): Sorted {
+export function sort(p: PlacementRow, h: HospitalRow, on: string): Sorted {
   const g = gate(p.first_bill, policyOf(h), !!h.nonprofit, on), asked = p.state === "asked";
   const again = asked && !!p.asked_on && addDays(p.asked_on, QUIET) <= on;
   const box: Box = p.state === "answered" ? "send" : p.state === "sent" ? "waiting" : p.state === "free" ? "free" : p.state === "wrong" ? "wrong" : asked ? "asked"
@@ -30,7 +30,7 @@ export function sort(p: PlacementRow, h: HospitalRow, on = today()): Sorted {
   return { ...p, ...g, box, again };
 }
 export function sorted(ws: Pick<Desk, "id" | "data">): (Sorted & { hospital: string })[] {
-  const hs = new Map(listHospitals(ws).map((h) => [h.id, h])), on = today();
+  const hs = new Map(listHospitals(ws).map((h) => [h.id, h])), on = today(ws);
   return (db().prepare("select * from placement where workspace_id = ? order by created_at desc, ref").all(ws.id) as PlacementRow[]).map((p) => { const h = hs.get(p.hospital_id)!; return { ...sort(p, h, on), hospital: h.name }; });
 }
 
@@ -41,7 +41,7 @@ export function addBatch(ws: Desk, name: string, text: string, given: Partial<Re
   for (const c of ["ref", "patient", "born", "balance"] as const) if (map[c] === undefined) throw new Oops(400, "Choose the columns for the account number, name, date of birth and balance.");
   const one = hospitalId ? getHospital(ws, hospitalId) : null;
   if (!one && map.hospital === undefined) throw new Oops(400, "Choose the hospital, or the column that names it.");
-  const { good, bad } = readRows(rows, map, today());
+  const { good, bad } = readRows(rows, map, today(ws));
   const known = new Map(listHospitals(ws).map((h) => [h.name.toLowerCase(), h.id]));
   return db().transaction(() => {
     const seen = db().prepare("select 1 from placement where workspace_id = ? and hospital_id = ? and ref = ?"), twice: string[] = [], added: string[] = [];
@@ -82,27 +82,27 @@ export function answersFor(h: HospitalRow, p: PlacementRow, say: Say, by: string
   return { family, pay: say.pay, paid: say.paid, check: check(policy, family, p.balance_cents, place), policy, place, by };
 }
 /** The change that puts the hold on. */
-export function applying(p: PlacementRow, contact: Apply): Partial<PlacementRow> {
+export function applying(p: PlacementRow, contact: Apply, on: string): Partial<PlacementRow> {
   const a = answersOf(p); if (!a) throw new Oops(409, "Answer the three questions first.");
   can(p, OPEN, "An application is already on its way."); 
-  return { state: "answered", answers: JSON.stringify({ ...a, contact }), answered_at: new Date().toISOString(), held_on: today() };
+  return { state: "answered", answers: JSON.stringify({ ...a, contact }), answered_at: new Date().toISOString(), held_on: on };
 }
-export function saying(h: HospitalRow, p: PlacementRow, say: Say, by: string): Partial<PlacementRow> {
+export function saying(h: HospitalRow, p: PlacementRow, say: Say, by: string, on: string): Partial<PlacementRow> {
   can(p, OPEN, "The answers are locked because an application is on its way.");
-  return { answers: JSON.stringify(answersFor(h, p, say, by)), ...(p.state === "asked" ? {} : { state: "asked", asked_on: today(), asked_how: by === "patient" ? "link" : "phone" }) };
+  return { answers: JSON.stringify(answersFor(h, p, say, by)), ...(p.state === "asked" ? {} : { state: "asked", asked_on: on, asked_how: by === "patient" ? "link" : "phone" }) };
 }
 
 const changes = (p: PlacementRow, change: Partial<PlacementRow>) => Object.entries(change).some(([k, v]) => p[k as keyof PlacementRow] !== v);
 export function move(ws: Desk, id: string, m: Move): PlacementRow {
-  const p = getAccount(ws, id), h = getHospital(ws, p.hospital_id), on = today();
+  const p = getAccount(ws, id), h = getHospital(ws, p.hospital_id), on = today(ws);
   const save = (change: Partial<PlacementRow>, action: string, before: unknown = p.state === "new" ? undefined : p.state, after?: unknown) => { if (m.do === "fix" ? changes(p, change) : p.finished_at && ["phone", "again", "undo"].includes(m.do)) keepAccount(ws, p); const row = ws.data.update<PlacementRow>("placement", id, change); ws.record(action, `${p.ref}, ${p.patient}`, before, after); return row; };
   const past = (d: string, floor: string | null) => { if (d > on) throw new Oops(400, "That day is in the future."); if (floor && d < floor) throw new Oops(400, "That day is before the step that came first."); };
   switch (m.do) {
-    case "phone": return save(saying(h, p, m, ws.userName), "account.asked", undefined, "By phone");
-    case "apply": return save(applying(p, m), "account.held");
+    case "phone": return save(saying(h, p, m, ws.userName, on), "account.asked", undefined, "By phone");
+    case "apply": return save(applying(p, m, on), "account.held");
     case "decline": can(p, ["new", "asked", "silent", "passed"], ""); return save({ state: "declined" }, "account.declined");
     case "silent": can(p, ["asked"], ""); return save({ state: "silent" }, "account.silent");
-    case "passed": can(p, ["new"], ""); if (sort(p, h).box !== "late") throw new Oops(409, "The time to apply has not run out."); return save({ state: "passed" }, "account.passed");
+    case "passed": can(p, ["new"], ""); if (sort(p, h, on).box !== "late") throw new Oops(409, "The time to apply has not run out."); return save({ state: "passed" }, "account.passed");
     case "again": can(p, ["asked", "silent", "wrong", "declined", "passed"], ""); return save({ state: "new", asked_on: null, asked_how: null, answers: null }, "account.reopened");
     case "sent": can(p, ["answered"], ""); past(m.on, p.held_on); return save({ state: "sent", sent_on: m.on, sent_how: m.how }, "account.sent", undefined, { on: m.on, how: m.how });
     case "decided": {
@@ -131,4 +131,4 @@ export function readyForLink(ws: Pick<Desk, "data">, id: string) {
   if (!policyOf(h)) throw new Oops(409, `First approve the policy of ${h.name}.`, "no_policy");
   if (p.state === "wrong") throw new Oops(409, "This link reached the wrong person. Check the contact details, then reopen the account.");
 }
-export function linked(ws: Desk, id: string) { const p = getAccount(ws, id); if (["new", "silent", "passed", "declined"].includes(p.state)) { if (p.finished_at) keepAccount(ws, p); ws.data.update("placement", id, { state: "asked", asked_on: today(), asked_how: "link" }); ws.record("account.asked", `${p.ref}, ${p.patient}`, undefined, "By link"); } }
+export function linked(ws: Desk, id: string) { const p = getAccount(ws, id); if (["new", "silent", "passed", "declined"].includes(p.state)) { if (p.finished_at) keepAccount(ws, p); ws.data.update("placement", id, { state: "asked", asked_on: today(ws), asked_how: "link" }); ws.record("account.asked", `${p.ref}, ${p.patient}`, undefined, "By link"); } }
