@@ -6,6 +6,9 @@ import { BandsForm, FileForm, HospitalForm, MapForm } from "@/client/desk-forms"
 import { line } from "@/engine/data/poverty";
 import { states } from "@/engine/data/states";
 import { sorted } from "@/product/accounts";
+import { askOwner, canDelete } from "@/product/finished";
+import { HOSPITAL, pastPapers } from "@/product/kept";
+import type { Band } from "@/engine/types";
 import { formFields } from "@/product/fill";
 import { bandsOf, formOf, placeOf, readingOf } from "@/product/hospitals";
 import { tally } from "@/product/papers";
@@ -15,7 +18,7 @@ import { pageWorkspace } from "@/server/page";
 export const metadata: Metadata = { title: "Hospital" };
 export default async function Page({ params }: PageProps<"/app/hospitals/[id]">) {
   const ws = await pageWorkspace(), h = ws.data.find<HospitalRow>("hospital", (await params).id); if (!h) notFound();
-  const r = readingOf(h), bands = bandsOf(h), form = formOf(ws, h), fields = form ? (await formFields(form.bytes)).fields : [], rows = sorted(ws).filter((x) => x.hospital_id === h.id), t = tally(rows), place = placeOf(h);
+  const r = readingOf(h), bands = bandsOf(h), form = formOf(ws, h), fields = form ? (await formFields(form.bytes)).fields : [], rows = sorted(ws).filter((x) => x.hospital_id === h.id), t = tally(rows), place = placeOf(h), past = pastPapers(ws, h.id);
   return <><p className="crumb"><Link href="/app/hospitals">Hospitals</Link></p><div className="head"><h1>{h.name}</h1>{rows.length > 0 && <p className="acts"><a className="button" href={`/api/hospitals/${h.id}/report`} download>Report for the hospital</a><a href={`/api/hospitals/${h.id}/report?as=csv`} download>As a spreadsheet</a></p>}</div>
     {rows.length > 0 && <p>{many(rows.length, "account")}. {t.ask + t.fix} not asked yet, {t.send + t.waiting} on hold, {t.free} with nothing owed.</p>}
     <div className="work"><div>
@@ -27,8 +30,9 @@ export default async function Page({ params }: PageProps<"/app/hospitals/[id]">)
         {r && !h.approved_at && r.limits.length > 0 && <details><summary>Other income limits it names</summary><ul>{r.limits.map((l) => <li key={`${l.upTo}${l.page}`}>{l.upTo}%, page {l.page}: {l.quote}</li>)}</ul></details>}
         {h.approved_at ? <details><summary>Change the lines</summary><BandsForm id={h.id} first={bands} days={h.window_days} quotes={r?.bands ?? []} /></details> : <BandsForm key={h.policy_file} id={h.id} first={bands.length && !r?.bands.length ? bands : (r?.bands ?? []).map(({ upTo, off, who }) => ({ upTo, off, who }))} days={h.window_days} quotes={r?.bands ?? []} />}
         <details open={!h.policy_file}><summary>{h.policy_file ? "Replace the policy file" : "Add the policy file and let us find the lines"}</summary><FileForm path={`/api/hospitals/${h.id}/policy`} label="Policy (PDF)" button="Read the policy" /></details></section>
+      {past.length > 0 && <section aria-labelledby="past" className="card"><h2 id="past">Papers it had before</h2>{past.map((p) => <details key={p.id}><summary>{p.kind === "form" ? "Application form" : `Policy approved by ${p.approved_by}, ${niceDate(p.approved_at!)}`}</summary><p>Changed by {p.by_name}, {niceDate(p.created_at)}.</p>{p.bands && <ul>{(JSON.parse(p.bands) as Band[]).map((b) => <li key={`${b.upTo}${b.who}${b.off}`}>{offWords(b.off)}, up to {b.upTo}%{b.who !== "all" && ` (${b.who})`}</li>)}<li>Applications taken for {p.window_days} days</li></ul>}{p.file_id && <p><a href={`/api/files/${p.file_id}`} download>Open the file</a></p>}</details>)}</section>}
     </div><div>
       <section aria-labelledby="form" className="card"><h2 id="form">Its application form</h2>{form ? <><p>{fields.length ? `${many(fields.length, "box", "boxes")} can be filled. We type the answers in, and the patient signs.` : "This form has no boxes to type in, so we can't fill it. Send our own sheet with it."}</p>{fields.length > 0 && <details><summary>Which box takes which answer</summary><MapForm id={h.id} fields={fields} map={form.map} /></details>}<Do path={`/api/hospitals/${h.id}/form`} method="DELETE" confirm="Remove this form?">Remove the form</Do></> : <><p>If the hospital has its own form as a PDF, add it and we fill it in. Without one, we make a clear one-page application.</p><FileForm path={`/api/hospitals/${h.id}/form`} label="Application form (PDF)" button="Add the form" /></>}</section>
-      <section aria-labelledby="det" className="card"><h2 id="det">Details</h2><HospitalForm now={h} states={Object.entries(states)} />{rows.length === 0 && <Do path={`/api/hospitals/${h.id}`} method="DELETE" confirm={`Delete ${h.name}?`} then="/app/hospitals">Delete hospital</Do>}</section>
+      <section aria-labelledby="det" className="card"><h2 id="det">Details</h2><HospitalForm now={h} states={Object.entries(states)} />{rows.length === 0 && (canDelete(ws, h) ? <Do path={`/api/hospitals/${h.id}`} method="DELETE" confirm={past.length ? `Delete ${h.name} and its earlier papers?` : `Delete ${h.name}?`} then="/app/hospitals">Delete hospital</Do> : <p>{HOSPITAL} {askOwner(ws)}</p>)}</section>
     </div></div></>;
 }
