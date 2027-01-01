@@ -4,7 +4,7 @@ import { check, gate } from "../../src/engine/check";
 import { PAY } from "../../src/product/choices";
 import { sampleForm, samplePolicy } from "../../src/product/seed";
 import { money, niceDate } from "../../src/product/words";
-import { checkPage, lastMail, linkIn, newEmail, openMenu, password, signIn, signUp } from "./helpers";
+import { checkPage, lastMail, linkIn, newEmail, openMenu, password, quietLink, signIn, signUp } from "./helpers";
 
 const day = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const errorsOn = (page: Page) => { const all: string[] = []; page.on("pageerror", (e) => all.push(e.message)); page.on("console", (m) => { if (m.type() === "error" && !/status of 4\d\d/.test(m.text())) all.push(m.text()); }); return all; };
@@ -30,7 +30,7 @@ test("an agency checks its first file, a patient applies, and the hospital gets 
   await expect(page.getByRole("heading", { name: "Set up your desk" })).toBeVisible(); await checkPage(page);
   // The agency's own notice.
   await page.getByRole("link", { name: "Add your agency" }).click();
-  await page.getByLabel("Name shown before the patient is checked").fill("Example Accounts"); await page.getByLabel("Full name of the agency").fill("Example Accounts Agency");
+  await page.getByLabel("Name shown before the patient is checked").fill("Example Accounts"); await expect(page.getByRole("figure", { name: "What they see first" })).toContainText("A message for you from Example Accounts"); await page.getByLabel("Full name of the agency").fill("Example Accounts Agency");
   const ag = page.locator("#agency"); await ag.getByLabel("Phone").fill("(555) 555-0142"); await ag.getByLabel("Your own notice to patients").fill("Made-up wording that stands in for the agency's notice.");
   await page.getByRole("button", { name: "Save agency details" }).click(); await expect(page.getByText("Saved.")).toBeVisible();
   // The hospital, its policy and its form.
@@ -57,7 +57,7 @@ test("an agency checks its first file, a patient applies, and the hospital gets 
 
   // The patient, on another device.
   const other = await browser.newContext(), patient = await other.newPage(), theirs = errorsOn(patient);
-  expect((await patient.goto(url))!.headers()["x-robots-tag"]).toContain("noindex");
+  expect((await patient.goto(url))!.headers()["x-robots-tag"]).toContain("noindex"); await quietLink(other.request, url);
   await expect(patient.getByRole("heading", { name: "A message for you from Example Accounts" })).toBeVisible();
   const before = await patient.content(); for (const secret of ["Jordan", "Example General", "2,340", "debt", "A-1"]) expect(before).not.toContain(secret);
   await checkPage(patient);

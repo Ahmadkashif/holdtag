@@ -11,9 +11,11 @@ const reload = () => window.location.reload();
 export function save(text: string, name: string) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 
 export function AgencyForm({ now }: { now: { sender: string; full_name: string; phone: string; email: string; address: string; wording: string } | null }) {
+  const [sender, setSender] = useState(now?.sender ?? "");
   return <Form button="Save agency details" action={async (v) => { await send("/api/agency", { sender: v.sender, fullName: v.fullName, phone: v.phone, email: v.email, address: v.address, wording: v.wording }, "PUT"); return "Saved."; }}>
-    <div className="two"><Field label="Name shown before the patient is checked" name="sender" defaultValue={now?.sender} maxLength={80} hint="Anyone who opens the link sees this. Use a name that does not give away that it is about a debt." />
+    <div className="two"><Field label="Name shown before the patient is checked" name="sender" value={sender} onChange={(e) => setSender(e.target.value)} maxLength={80} hint="Anyone who opens the link sees this name, also a relative or a wrong number. Choose one that doesn't mention debt, bills or collection." />
       <Field label="Full name of the agency" name="fullName" defaultValue={now?.full_name} maxLength={120} hint="Shown once the date of birth matches." /><Field label="Phone" name="phone" type="tel" defaultValue={now?.phone} maxLength={40} /><Field label="Email" name="email" type="email" defaultValue={now?.email} required={false} /></div>
+    <figure className="first-look" aria-labelledby="first-look"><figcaption id="first-look">What they see first</figcaption><p><b>A message for you from {sender.trim() || "..."}</b></p><p>It is private. Give your date of birth to open it.</p></figure>
     <Field label="Mailing address" name="address" defaultValue={now?.address} required={false} maxLength={300} />
     <p data-part="field"><label htmlFor="wording">Your own notice to patients</label><textarea id="wording" name="wording" rows={5} required minLength={20} maxLength={4000} defaultValue={now?.wording} aria-describedby="wording-hint" /><small id="wording-hint">Ask your lawyer for this text. Federal and state debt collection rules say what it must hold, and we don&apos;t write it for you.</small></p></Form>;
 }
