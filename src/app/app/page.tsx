@@ -6,6 +6,7 @@ import { tally } from "@/product/papers";
 import { type Box, BOX, SAID } from "@/product/types";
 import { many, money, niceDate } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { today } from "@/server/zone";
 
 export const metadata: Metadata = { title: "Accounts" };
 const PILES: Box[] = ["ask", "asked", "send", "waiting", "fix", "late", "wrong", "checked", "free"], SHOW = 100;
@@ -27,7 +28,7 @@ export default async function Page({ searchParams }: PageProps<"/app">) {
       <div className="desk">
         <nav aria-label="Piles" className="piles"><ul>{PILES.map((b) => <li key={b}><Link href={`/app?pile=${b}`} aria-current={!find && b === pile ? "page" : undefined} data-held={b === "send" || b === "waiting" || undefined} data-none={!t[b] || undefined}><b>{t[b]}</b><span>{BOX[b].name}</span></Link></li>)}</ul></nav>
         <section aria-labelledby="pile"><h2 id="pile">{find ? `${many(hits.length, "account")} with "${find}"` : BOX[pile].name}</h2>{!find && <p>{BOX[pile].say}</p>}
-          <div className="acts">{!find && pile === "ask" && t.ask > 0 && (agency ? <LinksButton n={t.ask} /> : <Link className="button" href="/app/settings#agency">Add your agency&apos;s notice to make links</Link>)}{(pile === "send" || pile === "waiting") && held > 0 && <a className="button" href="/api/accounts?as=holds" download>Download the hold list</a>}{pile === "fix" && <Link className="button" href="/app/hospitals">Check hospital policies</Link>}</div>
+          <div className="acts">{!find && pile === "ask" && t.ask > 0 && (agency ? <LinksButton n={t.ask} today={today(ws)} /> : <Link className="button" href="/app/settings#agency">Add your agency&apos;s notice to make links</Link>)}{(pile === "send" || pile === "waiting") && held > 0 && <a className="button" href="/api/accounts?as=holds" download>Download the hold list</a>}{pile === "fix" && <Link className="button" href="/app/hospitals">Check hospital policies</Link>}</div>
           {rows.length === 0 ? <p className="quiet">Nothing here.</p> : <ul className="mail">{rows.map((r) => <li key={r.id} data-held={["send", "waiting"].includes(r.box) || undefined}><div><h3><Link href={`/app/accounts/${r.id}`}>{r.patient}</Link></h3><p>{r.ref}, {r.hospital}</p></div><p className="sum"><b>{money(r.balance_cents)}</b></p><p>{r.box === "fix" ? (r.gate === "undated" ? "No date for the first bill" : "Policy not approved yet") : r.box === "ask" || r.box === "late" ? <>{r.daysLeft! < 0 ? "Ran out" : "Apply by"} {niceDate(r.applyBy!)}{r.daysLeft! >= 0 && r.daysLeft! <= 30 && <b className="soon">{many(r.daysLeft!, "day")} left</b>}</> : r.box === "asked" ? <>Asked {niceDate(r.asked_on!)}{r.again && <b className="soon">Ask again</b>}</> : SAID[r.state]}</p></li>)}</ul>}
           {hits.length > SHOW && <nav aria-label="Pages of this list" className="acts">{page > 1 && <Link href={at(page - 1)}>Earlier accounts</Link>}<span>{(page - 1) * SHOW + 1} to {Math.min(page * SHOW, hits.length)} of {hits.length}</span>{page * SHOW < hits.length && <Link href={at(page + 1)}>More accounts</Link>}</nav>}
         </section>

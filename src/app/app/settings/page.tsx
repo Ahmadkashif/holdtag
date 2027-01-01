@@ -6,7 +6,10 @@ import { AgencyForm } from "@/client/desk-forms";
 import { agencyOf } from "@/product/accounts";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
+import { niceDate } from "@/product/words";
 import { pageWorkspace } from "@/server/page";
+import { dayOf } from "@/server/zone";
+import { Zone } from "./zone";
 import { standing, usage } from "@/server/plans";
 import { workspacesOf } from "@/server/workspace";
 
@@ -31,6 +34,7 @@ export default async function Page() {
       {agency}
       <section aria-labelledby="us"><h2 id="us">What you can add to this sample</h2>{used}</section>
       <section aria-labelledby="data"><h2 id="data">Data</h2><p><a href="/api/workspace/export" download>Download everything in this workspace</a></p></section>
+      <Zone ws={ws} />
       <section aria-labelledby="own"><h2 id="own">With your own account</h2><ul><li>Invite people and choose who is an owner</li><li>Pick a plan, or stay on the free trial</li><li>Keep your work past 24 hours</li></ul><p><a className="button" href="/sign-up">Create an account</a></p></section>
     </>
   );
@@ -58,9 +62,11 @@ export default async function Page() {
         {owner && <InviteForm />}
       </section>
 
+      <Zone ws={ws} />
+
       <section aria-labelledby="plan">
         <h2 id="plan">Plan</h2>
-        <p>{s.plan.name}{s.state === "trial" && s.billing && ` until ${s.trialEndsAt.slice(0, 10)}`}{s.state === "ended" && ", ended"}</p>
+        <p>{s.plan.name}{s.state === "trial" && s.billing && ` until ${niceDate(dayOf(ws, s.trialEndsAt))}`}{s.state === "ended" && ", ended"}</p>
         {used}
         {!s.billing && <p>Payments are not switched on yet. The free trial goes on until they are.</p>}
         {owner && s.billing && (s.state === "paid"

@@ -2,12 +2,11 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { db } from "@/server/db";
 import { Browser, join, type Person, signUp } from "./helpers";
-import { today } from "@/product/words";
 import { account, approved, BANDS, contact, family, file, policyFile, recent, share } from "./made";
 
 const team = async () => { const o = await signUp(); return { o, m: await join(o) }; };
 const go = (p: Person, id: string, ...steps: object[]) => steps.reduce(async (n, s) => { await n; await p.ok("PATCH", `/api/accounts/${id}`, s); }, Promise.resolve());
-const day = today(), apply = [{ do: "phone", ...family }, { do: "apply", ...contact }], sent = { do: "sent", on: day, how: "email" }, free = { do: "decided", on: day, what: "free", owedCents: null }, undo = { do: "undo" };
+const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date()), apply = [{ do: "phone", ...family }, { do: "apply", ...contact }], sent = { do: "sent", on: day, how: "email" }, free = { do: "decided", on: day, what: "free", owedCents: null }, undo = { do: "undo" };
 const past = (o: Person, id: string) => (db().prepare("select was, by_name from past_account where workspace_id = ? and placement_id = ? order by created_at, rowid").all(o.ws, id) as { was: string; by_name: string }[]).map((r) => ({ ...JSON.parse(r.was), by: r.by_name }));
 const logged = (o: Person, action: string) => JSON.parse((db().prepare("select before from audit where workspace_id = ? and action = ? order by id desc limit 1").get(o.ws, action) as { before: string }).before);
 const me = (p: Person) => p.email.split("@")[0];

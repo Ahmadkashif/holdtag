@@ -141,13 +141,16 @@ test("a missing date is added, and the account moves on", async ({ page }) => {
 
 test("invite, reset, export and delete", async ({ page, browser }) => {
   const errors = errorsOn(page), email = await signUp(page), guest = newEmail("guest");
-  await openMenu(page); await page.getByRole("link", { name: "Settings" }).click();
+  await openMenu(page); await page.getByRole("link", { name: "Settings" }).click(); await page.waitForURL("**/app/settings");
+  // The zone came from the browser when the workspace was made.
+  const zone = page.getByRole("combobox", { name: "Time zone" }); await expect(zone).toHaveValue(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+  await zone.selectOption("America/Los_Angeles"); await page.getByRole("button", { name: "Save time zone" }).click(); await expect(page.getByText("Saved.")).toBeVisible(); await page.reload(); await expect(zone).toHaveValue("America/Los_Angeles");
   await page.getByLabel("Email of the person to invite").fill(guest); await page.getByRole("button", { name: "Invite", exact: true }).click(); await expect(page.getByText(guest)).toBeVisible();
   const other = await browser.newContext(), theirs = await other.newPage(); await theirs.goto(linkIn(lastMail(guest)));
   await expect(theirs.getByRole("heading", { name: "Join Corner Shop" })).toBeVisible(); await checkPage(theirs);
   await theirs.getByLabel("Your name").fill("Guest"); await theirs.getByLabel("Password").fill(password); await theirs.getByRole("button", { name: "Create account and join" }).click();
   await expect(theirs.getByRole("heading", { name: "Set up your desk" })).toBeVisible();
-  await theirs.goto("/app/settings"); await expect(theirs.getByText("An owner can change this.")).toBeVisible(); await expect(theirs.getByRole("button", { name: "Delete workspace" })).toHaveCount(0); await other.close();
+  await theirs.goto("/app/settings"); await expect(theirs.getByText("An owner can change this.")).toBeVisible(); await expect(theirs.getByRole("button", { name: "Delete workspace" })).toHaveCount(0); await expect(theirs.getByText("Pacific. An owner can change it.")).toBeVisible(); await expect(theirs.getByRole("combobox", { name: "Time zone" })).toHaveCount(0); await other.close();
   await openMenu(page); await page.getByRole("button", { name: "Sign out" }).click(); await page.waitForURL("**/");
   await page.goto("/forgot"); await page.getByLabel("Email").fill(email); await page.getByRole("button", { name: "Send me a link" }).click(); await expect(page.getByText("a link is on its way")).toBeVisible();
   await page.goto(linkIn(lastMail(email))); await page.getByLabel("New password").fill("a brand new password"); await page.getByRole("button", { name: "Save new password" }).click();

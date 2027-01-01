@@ -4,7 +4,7 @@ import { COLUMNS, type Column, guess, readRows, table } from "@/engine/placement
 import { problems } from "@/engine/check";
 import type { Band, Who } from "@/engine/types";
 import { ANSWERS } from "@/product/answers";
-import { many, money, today } from "@/product/words";
+import { many, money } from "@/product/words";
 import { Field, Form } from "./form";
 import { send } from "./send";
 const reload = () => window.location.reload();
@@ -57,10 +57,10 @@ export function MapForm({ id, fields, map }: { id: string; fields: string[]; map
 }
 
 /** Reads the file here in the browser, shows what it found, and lets the person change the columns before anything is added. */
-export function ImportForm({ hospitals }: { hospitals: [string, string][] }) {
+export function ImportForm({ hospitals, today }: { hospitals: [string, string][]; today: string }) {
   const [file, setFile] = useState<{ name: string; text: string; rows: string[][] } | null>(null), [map, setMap] = useState<Partial<Record<Column, number>>>({}), [one, setOne] = useState(""), [out, setOut] = useState<{ added: number; twice: number; bad: { line: number; what: string }[]; hospitals: string[] } | null>(null), [say, setSay] = useState("");
   const open = async (f?: File) => { setOut(null); setSay(""); if (!f) return setFile(null); if (f.size > 4e6) return setSay("That file is over 4 MB. Split it in two."); const text = await f.text(), rows = table(text); if (rows.length < 2 || text.includes("\u0000")) return setSay("That is not a list we can read. Save it as CSV and try again."); setFile({ name: f.name, text, rows }); setMap(guess(rows[0]!)); };
-  const seen = file && readRows(file.rows, map, today()), need = (Object.keys(COLUMNS) as Column[]).filter((c) => COLUMNS[c].need && map[c] === undefined), lost = !one && map.hospital === undefined;
+  const seen = file && readRows(file.rows, map, today), need = (Object.keys(COLUMNS) as Column[]).filter((c) => COLUMNS[c].need && map[c] === undefined), lost = !one && map.hospital === undefined;
   if (out) return <div className="card"><h2>{many(out.added, "account")} added</h2>{out.hospitals.length > 0 && <p>New hospitals: {out.hospitals.join(", ")}. Add and approve their policies next, so their patients can be asked.</p>}{out.twice > 0 && <p>{many(out.twice, "account")} left out, because they are already here.</p>}{out.bad.length > 0 && <details open><summary>{many(out.bad.length, "line")} could not be added</summary><ul>{out.bad.slice(0, 50).map((b) => <li key={`${b.line}${b.what}`}>Line {b.line}: {b.what}</li>)}</ul></details>}<p className="go"><a className="button" href="/app">See the accounts</a>{out.hospitals.length > 0 && <a href="/app/hospitals">Go to hospitals</a>}</p></div>;
   return <div className="card"><p data-part="field"><label htmlFor="csv">Placement file (CSV)</label><input id="csv" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" onChange={(e) => open(e.target.files?.[0])} /><small>The first line must hold the column names. Export it from your collection system or spreadsheet.</small></p><p role="alert">{say}</p>
     {file && seen && <Form button={`Add ${many(seen.good.length, "account")}`} action={async () => { if (need.length) throw new Error(`Choose the column for: ${need.map((c) => COLUMNS[c].label.toLowerCase()).join(", ")}.`); if (lost) throw new Error("Choose the hospital, or the column that names it."); setOut(await send("/api/batches", { name: file.name, text: file.text, map, hospitalId: one || undefined })); }}>
@@ -69,9 +69,9 @@ export function ImportForm({ hospitals }: { hospitals: [string, string][] }) {
       {seen.good.length > 0 && <div className="wide" tabIndex={0} role="region" aria-label="First accounts"><table><caption>The first accounts, as we read them</caption><thead><tr><th>Account</th><th>Patient</th><th>Born</th><th>Balance</th><th>First bill</th><th>Hospital</th></tr></thead><tbody>{seen.good.slice(0, 4).map((r) => <tr key={r.ref}><td>{r.ref}</td><td>{r.patient}</td><td>{r.born}</td><td>{money(r.balanceCents)}</td><td>{r.firstBill ?? "Not given"}</td><td>{r.hospital || "Chosen above"}</td></tr>)}</tbody></table></div>}
       {seen.bad.length > 0 && <details><summary>{many(seen.bad.length, "line")} can&apos;t be added</summary><ul>{seen.bad.slice(0, 50).map((b) => <li key={`${b.line}${b.what}`}>Line {b.line}: {b.what}</li>)}</ul></details>}</Form>}</div>;
 }
-export function LinksButton({ n }: { n: number }) {
+export function LinksButton({ n, today }: { n: number; today: string }) {
   const [say, setSay] = useState(""), [busy, setBusy] = useState(false);
-  return <span data-part="do"><button type="button" className="button" disabled={busy} onClick={async () => { setBusy(true); try { const o = await send<{ count: number; csv: string }>("/api/accounts"); save(o.csv, `Links ${today()}.csv`); setSay(`${many(o.count, "link")} made. The file is in your downloads.`); setTimeout(reload, 1800); } catch (e) { setSay((e as Error).message); setBusy(false); } }}>Make {n > 500 ? "500 links" : many(n, "link")}</button><span role="status">{say}</span></span>;
+  return <span data-part="do"><button type="button" className="button" disabled={busy} onClick={async () => { setBusy(true); try { const o = await send<{ count: number; csv: string }>("/api/accounts"); save(o.csv, `Links ${today}.csv`); setSay(`${many(o.count, "link")} made. The file is in your downloads.`); setTimeout(reload, 1800); } catch (e) { setSay((e as Error).message); setBusy(false); } }}>Make {n > 500 ? "500 links" : many(n, "link")}</button><span role="status">{say}</span></span>;
 }
 export function RemoveFile({ id, name }: { id: string; name: string }) {
   const [ask, setAsk] = useState(""), [busy, setBusy] = useState(false);

@@ -1,6 +1,6 @@
 # Status of Holdtag, 2026-12-31
 
-115 unit and API tests and 16 browser tests pass. The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. All of it also ran from a clean copy, where a backup was made and restored. The Docker image was built and started there too, and opened a sample. After that we only corrected a label on the market chart and wrote this file.
+128 unit and API tests and 16 browser tests pass (January 1, 2027). The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. The first version also ran from a clean copy, where a backup was made and restored. Its Docker image was built and started there, and opened a sample.
 
 | # | Criterion | State | Proof |
 |---|---|---|---|
