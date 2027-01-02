@@ -43,7 +43,7 @@ test("a placement file: every line is added or named, twice is refused, and a fi
 
 describe("a patient's link", () => {
   it("shows nothing before the date of birth, then takes answers, and the hold starts", async () => {
-    const p = await signUp(), a = await account(p), token = await share(p, a.id), who = new Browser(), at = `/api/shared/${token}`; expect((await get(p, a.id)).box).toBe("asked");
+    const p = await signUp(), a = await account(p), token = await share(p, a.id), who = new Browser(), at = `/api/shared/${token}`; expect((await get(p, a.id)).box).toBe("linked");
     for (const body of [{ do: "say", ...family }, { do: "apply", ...contact }, { do: "no" }]) await refuse(who.post(at, body), 403, /date of birth/);
     expect((await who.get(`${at}/papers`)).status).toBe(403); await refuse(who.post(at, { do: "open", born: "1980-03-10" }), 403, /doesn't match/);
     await who.ok("POST", at, { do: "open", born: "1980-03-09" }); await refuse(who.post(at, { do: "apply", ...contact }), 409, /three questions/);
@@ -111,7 +111,7 @@ describe("every choice, with an ordinary family", () => {
 
 test("late, quiet and mistaken accounts each have a way on", async () => {
   const p = await signUp(), late = await account(p, { bill: recent(300) }); expect((await get(p, late.id)).box).toBe("late");
-  await go(p, late.id, { do: "passed" }); expect((await get(p, late.id)).box).toBe("checked"); await go(p, late.id, { do: "again" }); await share(p, late.id); expect((await get(p, late.id)).box).toBe("asked");
+  await go(p, late.id, { do: "passed" }); expect((await get(p, late.id)).box).toBe("unasked"); await go(p, late.id, { do: "again" }); await share(p, late.id); expect((await get(p, late.id)).box).toBe("linked"); await go(p, late.id, { do: "asked", on: today }); expect((await get(p, late.id)).box).toBe("asked");
   await go(p, late.id, { do: "silent" }); expect((await get(p, late.id)).box).toBe("checked");
   const b = await account(p, {}, "Example Second"); await refuse(p.call("PATCH", `/api/accounts/${b.id}`, { do: "passed" }), 409, /not run out/);
   await go(p, b.id, { do: "fix", patient: "Jordan Example", born: "1981-01-01", balanceCents: 100, firstBill: null, insured: null, note: "" }); expect((await get(p, b.id)).box).toBe("fix");

@@ -83,7 +83,7 @@ test("an agency checks its first file, a patient applies, and the hospital gets 
   await page.goto("/app/history"); await expect(page.getByText(/recorded the hospital's decision/).first()).toBeVisible();
   await page.goto("/app?find=riley"); await expect(page.getByRole("link", { name: "Riley Example" })).toBeVisible();
   // Taking a file away asks twice, because an application is in it.
-  await page.goto("/app/files"); await page.getByRole("button", { name: "Delete", exact: true }).click(); await page.getByRole("button", { name: "Yes, delete" }).click(); await expect(page.getByRole("group")).toBeVisible(); await page.getByRole("button", { name: "Yes, delete" }).click();
+  await page.goto("/app/files"); await page.getByRole("button", { name: "Delete", exact: true }).click(); await page.getByRole("button", { name: "Yes, delete" }).click(); await expect(page.getByRole("group", { name: /^Delete/ })).toBeVisible(); await page.getByRole("button", { name: "Yes, delete" }).click();
   await expect(page.getByText("None yet.")).toBeVisible();
   expect(errors).toEqual([]); expect(theirs).toEqual([]);
 });
@@ -95,7 +95,7 @@ test("the home page gives the engine's own answer for every household, and never
     await set(/^People/, people); await set(/^Income/, income);
     for (const [i, h] of RACK.entries()) { const c = check(h.policy, { people, income, insured: false }, h.balance); await expect(cards.nth(i)).toContainText(c.band ? money(c.left) : "Ask about large bills"); await expect(cards.nth(i)).not.toContainText(never); }
   }
-  for (const days of [0, 120, 240, 245, 400]) { await set(/^Days/, days); for (const [i, h] of RACK.entries()) await expect(cards.nth(i).locator(".tag")).toContainText(gate(new Date(Date.parse("2026-07-01") - days * 864e5).toISOString().slice(0, 10), h.policy, true, "2026-07-01").gate === "ask" ? "Ask first" : "Time ran out"); }
+  for (const days of [0, 120, 240, 245, 400]) { await set(/^Days/, days); for (const [i, h] of RACK.entries()) await expect(cards.nth(i).locator(".tag")).toContainText(gate(new Date(Date.parse("2026-07-01") - days * 864e5).toISOString().slice(0, 10), h.policy, true, "2026-07-01").gate === "ask" ? "Ask first" : "Days ran out"); }
   await checkPage(page);
   await page.goto("/pricing"); const vol = page.getByRole("slider"), top = Number(await vol.getAttribute("max"));
   for (let i = 0; i <= top; i++) { await vol.fill(String(i)); if (i < top) await expect(page.locator(".trays > li[data-fit]")).toHaveCount(1); else await expect(page.getByText("more than our largest plan")).toBeVisible(); }
@@ -122,12 +122,35 @@ test("links for a whole pile, no answer, asking again, and the wrong person", as
   await sample(page);
   const id = (await page.locator(".mail h3 a").first().getAttribute("href"))!;
   const got = page.waitForEvent("download"); await page.getByRole("button", { name: /^Make \d+ links$/ }).click(); const stream = await (await got).createReadStream(); let text = ""; for await (const c of stream) text += c; const urls = text.match(/https?:\/\/[^",\s]+/g)!;
-  expect(urls.length).toBeGreaterThan(4); await expect(page.getByRole("heading", { name: "Every account has been looked at" })).toBeVisible();
+  expect(urls.length).toBeGreaterThan(4); await expect(page.getByRole("heading", { name: `${urls.length} links to send` })).toBeVisible();
+  // Nobody has been asked until the links are sent.
+  await page.goto("/app?pile=linked"); await expect(page.getByRole("link", { name: "Download these links again" })).toBeVisible(); await checkPage(page); await page.getByRole("button", { name: `I sent these ${urls.length} links` }).click(); await expect(page.getByRole("heading", { level: 1, name: "links to send" })).toHaveCount(0);
   await page.goto(id); await page.getByText("You asked, and no answer came.").getByRole("button").click(); await page.getByRole("button", { name: /^Yes/ }).click(); await expect(page.getByRole("heading", { name: "Checked" })).toBeVisible();
   await page.getByRole("button", { name: "Open it again" }).first().click(); await expect(page.getByRole("link", { name: "Ask first" })).toBeVisible();
   const mine = await browser.newContext(), who = await mine.newPage(); await who.goto(urls.at(-1)!); await who.getByRole("button", { name: "This isn't for me" }).click(); await who.getByRole("button", { name: /^Yes/ }).click(); await expect(who.getByRole("heading", { name: "Thank you" })).toBeVisible(); await checkPage(who); await mine.close();
   await page.goto("/app?pile=wrong"); await expect(page.locator(".mail li")).toHaveCount(1);
   await page.goto("/app?pile=waiting"); const hold = page.waitForEvent("download"); await page.getByRole("link", { name: "Download the hold list" }).click(); expect((await hold).suggestedFilename()).toMatch(/\.csv$/);
+});
+
+test("a policy that says more than its lines, and a hospital without a state", async ({ page }) => {
+  await signUp(page); await page.goto("/app/files");
+  await page.getByLabel("Placement file (CSV)").setInputFiles(csv("june.csv", ["Acct,Patient,Birth date,Amount due,First bill,Facility", `A-1,Jordan Sample,03/09/1980,100,${day(-40)},Sample Island Hospital`, `A-2,Riley Example,3/9/26,100,${day(-40)},Sample Island Hospital`]));
+  await page.getByRole("button", { name: "Add 1 account" }).click(); await expect(page.getByText("Write all four digits")).toBeVisible(); await page.reload(); await page.getByText("1 line left out").click(); await expect(page.getByText(/Line 3: .*1926 or 2026/)).toBeVisible(); await checkPage(page);
+  await page.goto("/app/hospitals"); await page.getByRole("link", { name: "Sample Island Hospital" }).click(); await expect(page.getByText("1 line of your files was left out")).toBeVisible();
+  await page.getByLabel("Policy (PDF)").setInputFiles(await pdf("policy.pdf", await samplePolicy("Sample Island Hospital", [["Federal poverty level", "Patient pays"], ["Up to 200%", "0%"], ["201% - 250%", "25%"]], ["You may apply for up to 240 days after the first billing statement.", "Applicants must be residents of Sample County."]))); await page.getByRole("button", { name: "Read the policy" }).click();
+  await expect(page.getByText("We found 2 lines")).toBeVisible(); await expect(page.getByLabel("Taken off, %").first()).toHaveValue("100"); await expect(page.getByLabel("Taken off, %").nth(1)).toHaveValue("75"); await checkPage(page);
+  // Nothing can be approved before the state is chosen and each point is ticked.
+  const ok = page.getByRole("button", { name: "Approve these lines" }); await page.getByRole("checkbox", { name: /I checked each line/ }).check(); await ok.click(); await expect(page.getByText(/^Approved by/)).toHaveCount(0);
+  await page.locator(".bands").getByLabel("Hospital's state").selectOption("HI"); for (const box of await page.locator(".notes input").all()) await box.check(); await ok.click(); await expect(page.getByText(/^Approved by/).first()).toBeVisible(); await expect(page.getByRole("cell", { name: "$36,720" })).toBeVisible();
+  await page.getByText("2 points that the lines leave out").click(); await expect(page.getByText("where a patient must live")).toBeVisible(); await checkPage(page);
+});
+
+test("papers missing, a refusal and an appeal", async ({ page }) => {
+  await sample(page); await page.goto("/app?pile=waiting"); await page.locator(".mail h3 a").first().click();
+  await page.getByText("The hospital asked for more papers").click(); await page.getByLabel("What the hospital still needs").fill("Last tax return"); await page.getByLabel("Last day it gave").fill(day(20)); await checkPage(page); await page.getByRole("button", { name: "Record what is missing" }).click();
+  await expect(page.getByRole("heading", { name: "The hospital needs more papers" })).toBeVisible(); await expect(page.locator(".tag")).toContainText("On hold"); await checkPage(page);
+  await page.getByRole("button", { name: "Mark as sent" }).click(); await page.getByRole("radio", { name: "Did not approve it" }).check(); await page.getByRole("button", { name: "Record the decision" }).click();
+  await page.getByText("The patient asks the hospital to look again").click(); await checkPage(page); await page.getByRole("button", { name: "Record that it was sent again" }).click(); await expect(page.locator(".tag")).toContainText("On hold"); await expect(page.locator(".letter")).toContainText("Hospital did not approve it");
 });
 
 test("a missing date is added, and the account moves on", async ({ page }) => {

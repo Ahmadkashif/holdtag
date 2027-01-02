@@ -15,7 +15,7 @@ export function Rack() {
         const ask = g.gate === "ask", off = c.band?.off;
         return <li key={name} data-ask={ask || undefined}><span className="flap" aria-hidden="true" />
           <div className="pane"><p className="from">{name}</p><p className="owes"><s data-on={(ask && !!off) || undefined}>{money(balance)}</s>{ask && !!off && <b>{money(c.left)}</b>}</p><p className="lists">{off ? `Policy lists ${off === 100 ? "free care" : `${off}% off`} up to ${dollars(off === 100 ? c.freeTo! : c.listedTo!)}` : `Top line is ${dollars(c.listedTo!)}. Ask about large bills or lost work.`}</p></div>
-          <p className="tag"><b>{ask ? "Ask first" : "Time ran out"}</b><span>{ask ? `Apply by ${new Date(`${g.applyBy}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` : "Still worth a call"}</span></p></li>;
+          <p className="tag"><b>{ask ? "Ask first" : "Days ran out"}</b><span>{ask ? `Apply by ${new Date(`${g.applyBy}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` : "Check the hospital's notice"}</span></p></li>;
       })}</ul>
       <div className="knobs"><p><label htmlFor="k-people">People at home <output>{people}</output></label><input id="k-people" type="range" min={1} max={8} value={people} aria-valuetext={many(people, "person", "people")} onChange={(e) => setPeople(+e.target.value)} /></p>
         <p><label htmlFor="k-income">Income a year <output>{dollars(income)}</output></label><input id="k-income" type="range" min={0} max={160_000} step={1000} value={income} aria-valuetext={dollars(income)} onChange={(e) => setIncome(+e.target.value)} /></p>
