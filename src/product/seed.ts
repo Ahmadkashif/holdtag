@@ -56,6 +56,6 @@ export async function seedSample({ id, data }: { id: string; data: Scoped }) {
   go(4, phone(3, 2900, "month", false), sign, { do: "sent", on: now, how: "mail" }); late(4, { asked_on: ago(16), held_on: ago(16), sent_on: ago(15) });
   go(5, phone(3, 47_000, "year", true), sign); late(5, { asked_on: ago(4), held_on: ago(2) });
   go(6, phone(6, 4100, "month", false), sign); late(6, { asked_on: ago(3), held_on: ago(1) });
-  for (const n of [7, 8, 9]) linked(ws, of(n).id); late(7, { asked_on: ago(33) }); late(8, { asked_on: ago(12) }); late(9, { asked_on: ago(12) });
-  linked(ws, of(11).id); late(11, { asked_on: ago(24) }); go(11, { do: "silent" });
+  for (const n of [7, 8, 9, 11]) { linked(ws, of(n).id); go(n, { do: "asked", on: now }); } late(7, { asked_on: ago(33) }); late(8, { asked_on: ago(12) }); late(9, { asked_on: ago(12) });
+  late(11, { asked_on: ago(24) }); go(11, { do: "silent" });
 }

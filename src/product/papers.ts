@@ -2,9 +2,9 @@
 import { PDFDocument, type PDFFont, rgb, StandardFonts } from "pdf-lib";
 import { federal } from "../engine/check.ts";
 import { line, poverty } from "../engine/data/poverty.ts";
-import { answersOf } from "./accounts.ts";
+import { answersOf, earlierOf, missingOf } from "./accounts.ts";
 import { plain, type Slot } from "./fill.ts";
-import { type AgencyRow, type Answers, type Box, BOX, type HospitalRow, PAY, type PlacementRow, SAID, SENT, type Sorted } from "./types.ts";
+import { type AgencyRow, type Answers, type Box, BOX, type HospitalRow, type LeftRow, PAY, type PlacementRow, SAID, SENT, type Sorted } from "./types.ts";
 import { dayOf, today } from "../server/zone.ts";
 import { dollars, many, money, niceDate, offWords } from "./words.ts";
 
@@ -66,16 +66,38 @@ export async function filledForm(form: { bytes: Uint8Array; map: Record<string, 
 export const askWords = (a: Answers) => (a.check.band ? null : `${a.check.listedTo === null ? "" : "These answers are above the lines it lists. "}The patient can apply anyway, or ask the hospital what it has for large medical bills, lost work and paying over time.`);
 export type Tally = Record<Box, number>;
 export const tally = (rows: { box: Box }[]) => { const t = Object.fromEntries(Object.keys(BOX).map((b) => [b, 0])) as Tally; for (const r of rows) t[r.box]++; return t; };
-export const outcome = (p: PlacementRow) => { const how = p.sent_how ? SENT[p.sent_how as keyof typeof SENT].toLowerCase() : ""; return `${SAID[p.state]}${p.asked_on ? `. Asked ${niceDate(p.asked_on)} by ${p.asked_how}` : ""}${p.sent_on ? `. Sent ${niceDate(p.sent_on)} ${how}` : ""}${p.decided_on ? `. Decided ${niceDate(p.decided_on)}` : ""}${p.state === "part" ? `, ${money(p.owed_cents!)} still owed` : ""}`; };
+/** What can be said of an account. Someone who answered is never "no answer". */
+export const said = (p: PlacementRow) => (p.answers && p.state === "asked" ? "Answered, not applied yet" : p.answers && p.state === "silent" ? "Answered, didn't apply" : SAID[p.state]);
+/** The one line above the desk. It says that all is done only when no pile waits for anyone. */
+export function headline(t: Tally): string {
+  const say: [Box, string, string][] = [["ask", "patient to ask first", "patients to ask first"], ["linked", "link to send", "links to send"], ["send", "application to send", "applications to send"], ["told", "patient answered and hasn't applied", "patients answered and haven't applied"], ["fix", "account with something missing", "accounts with something missing"], ["wrong", "link reached the wrong person", "links reached the wrong person"], ["late", "account past the time to apply", "accounts past the time to apply"], ["asked", "patient hasn't answered yet", "patients haven't answered yet"], ["waiting", "application with the hospital", "applications with the hospital"]];
+  const next = say.find(([b]) => t[b] > 0); return next ? many(t[next[0]], next[1], next[2]) : "Every account is closed";
+}
+const how = (s: string | null) => (s ? ` ${SENT[s as keyof typeof SENT].toLowerCase()}` : ""), owes = (state: string, cents: number | null) => (state === "part" ? `, ${money(cents!)} still owed` : "");
+const needed = (m: { on: string; until: string }) => `Hospital asked for papers ${niceDate(m.on)}, by ${niceDate(m.until)}`;
+/** What happened to an account, for the desk and the hospital's report. Incomes and papers are never named. */
+export function outcome(p: PlacementRow): string {
+  const asked = p.asked_on && p.state !== "wrong" ? [`Asked ${niceDate(p.asked_on)} by ${p.asked_how}`] : [], earlier = earlierOf(p), need = missingOf(p);
+  if (!earlier.length && !need) return `${[said(p), ...asked, ...(p.sent_on ? [`Sent ${niceDate(p.sent_on)}${how(p.sent_how)}`] : []), ...(p.decided_on ? [`Decided ${niceDate(p.decided_on)}`] : [])].join(". ")}${owes(p.state, p.owed_cents)}`;
+  // More than one round: told in the order it happened.
+  const out = [...asked]; let verb = "Sent";
+  for (const e of earlier) { out.push(`${verb} ${niceDate(e.sentOn)}${how(e.sentHow)}`); if (e.missing) out.push(needed(e.missing)); if (e.what === "missing") verb = "Sent again"; else { out.push(`${SAID[e.what]} ${niceDate(e.on)}${owes(e.what, e.owed)}`); verb = "Asked to look again"; } }
+  out.push(`${verb} ${niceDate(p.sent_on!)}${how(p.sent_how)}`); if (need) out.push(needed(need));
+  out.push(`${SAID[p.state]}${p.decided_on ? ` ${niceDate(p.decided_on)}` : ""}${owes(p.state, p.owed_cents)}`); return out.join(". ");
+}
+/** Everyone who must not be chased for money today, and why. */
+export const holdWhy = (r: Sorted): string | null => (r.state === "sent" ? "With the hospital" : r.state === "missing" ? "Papers missing" : r.state === "answered" ? "Papers to send" : ({ ask: r.better ? "Policy lists more now, ask again" : "Not asked yet", linked: "Link made, not sent", asked: "Asked, no answer yet", told: "Answered, not applied", fix: "Something is missing", wrong: "Reached the wrong person", free: "Nothing owed" } as Partial<Record<Box, string>>)[r.box] ?? null);
 
-export async function reportPdf(h: HospitalRow, rows: Sorted[], agency: AgencyRow | null, ws: { id: string; name: string }): Promise<Uint8Array<ArrayBuffer>> {
-  const on = today(ws), d = await paper(`Financial assistance check, ${h.name}`, `${h.name}, ${niceDate(on)}`), t = tally(rows), asked = rows.filter((r) => r.asked_on).length, held = t.send + t.waiting;
+export async function reportPdf(h: HospitalRow, rows: Sorted[], agency: AgencyRow | null, ws: { id: string; name: string }, left: (LeftRow & { file: string })[] = []): Promise<Uint8Array<ArrayBuffer>> {
+  const on = today(ws), d = await paper(`Financial assistance check, ${h.name}`, `${h.name}, ${niceDate(on)}`), t = tally(rows), n = (f: (r: Sorted) => boolean) => rows.filter(f).length, asked = (r: Sorted) => !!r.asked_on && r.state !== "wrong";
   d.text("Was every account checked for financial assistance?", { size: 19, font: d.bold, gap: 6 }); d.text(`${h.name}. Report by ${agency?.full_name ?? ws.name}, ${niceDate(on)}.`, { c: d.soft }); d.line();
-  for (const [k, v] of [["Accounts", rows.length], ["Patients asked", asked], ["Not asked yet", t.ask + t.fix], ["Past the time to apply, not asked", t.late + rows.filter((r) => r.state === "passed").length], ["On hold now", held], ["Whole bill taken off", t.free], ["Part of the bill taken off", rows.filter((r) => r.state === "part").length]] as const) d.pair(k, String(v));
-  d.line(); d.text(h.approved_at ? `Policy used: approved by ${h.approved_by} on ${niceDate(dayOf(ws, h.approved_at))}. Applications are taken for ${h.window_days} days from the first bill.` : "No policy has been approved for this hospital yet.", { size: 9.5, c: d.soft });
-  if (h.nonprofit) d.text(`The federal rule for non-profit hospitals, ${federal.cite}, bars credit reporting, lawsuits, liens and wage garnishing for the first ${federal.hold} days from the first bill, and while an application is being decided. ${federal.link}`, { size: 9.5, c: d.soft });
+  const no = n((r) => r.state === "no" || earlierOf(r).some((e) => e.what === "no")), again = n((r) => earlierOf(r).some((e) => e.what !== "missing")), lapsed = n((r) => r.state === "lapsed");
+  for (const [k, v, show] of [["Accounts", rows.length, 1], ["Lines left out of your files", left.length, left.length], ["Patients asked", n(asked), 1], ["Not asked yet", n((r) => !asked(r) && ["ask", "linked", "fix", "wrong"].includes(r.box)), 1], ["Past the time to apply, not asked", n((r) => !asked(r) && ["late", "unasked"].includes(r.box)), 1], ["On hold now", t.send + t.waiting, 1], ["Whole bill taken off", t.free, 1], ["Part of the bill taken off", n((r) => r.state === "part"), 1], ["Not approved at least once", no, no], ["Not completed in time", lapsed, lapsed], ["Asked to look again", again, again]] as const) if (show) d.pair(k, String(v));
+  d.line(); d.text(h.approved_at ? `Policy used: approved by ${h.approved_by} on ${niceDate(dayOf(ws, h.approved_at))}. Applications are taken for ${h.window_days} days from the first bill, or until the deadline in the hospital's written notice if that is later.` : "No policy has been approved for this hospital yet.", { size: 9.5, c: d.soft });
+  if (h.nonprofit) d.text(`The federal rule for non-profit hospitals, ${federal.cite}, bars credit reporting, lawsuits, liens and wage garnishing for at least the first ${federal.hold} days from the first bill, until 30 days after the hospital's written notice, and while an application is being decided. ${federal.link}`, { size: 9.5, c: d.soft });
   const w = [92, 62, 66, 78, 206], head = () => d.cells(["Account", "Balance", "First bill", "Apply by", "What happened"], w, true);
   head(); for (const r of rows) d.cells([r.ref, money(r.balance_cents), r.first_bill ?? "Not known", r.applyBy ?? "Not known", outcome(r)], w);
-  d.text(""); d.text("Patients' names and incomes are left out of this report on purpose.", { size: 9, c: d.soft });
+  if (left.length) { d.text(""); d.text("Lines left out of your files", { size: 13, font: d.bold }); d.text("These lines are not among the accounts above. Nobody was asked about them.", { size: 9.5, c: d.soft }); const x = [92, 176, 236]; d.cells(["Account", "File and line", "Why"], x, true); for (const l of left) d.cells([l.ref || "No number", `${l.file}, line ${l.line}`, l.what], x); }
+  d.text(""); d.text("Patients' names and incomes are not in this report, on purpose.", { size: 9, c: d.soft });
   return d.done();
 }

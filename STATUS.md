@@ -1,6 +1,6 @@
-# Status of Holdtag, 2026-12-31
+# Status of Holdtag, 2027-01-02
 
-131 unit and API tests and 16 browser tests pass (January 1, 2027). The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. The first version also ran from a clean copy, where a backup was made and restored. Its Docker image was built and started there, and opened a sample.
+163 unit and API tests and 20 browser tests pass (January 2, 2027). The browser tests walk the full journey at laptop and phone size (360 pixels) on a production build. The first version also ran from a clean copy, where a backup was made and restored. Its Docker image was built and started there, and opened a sample.
 
 | # | Criterion | State | Proof |
 |---|---|---|---|
@@ -8,10 +8,10 @@
 | 2 | Sums match the guideline and the policy for every choice | passed | `check.test.ts`. `accounts-flow.test.ts`, "every state" and "every way to be paid, every kind of cover, and households of 1 to 10". `journey.spec.ts`, "one family for each way of being paid" |
 | 3 | Nobody is told that they won't get help | passed | `accounts-flow.test.ts`, "nobody is ever told no". `journey.spec.ts`, "never says no" |
 | 4 | Reader beats the simple way on unseen policies | passed, narrowly | Limit for free care right on 17 of 27 policies, against 13. See the README for the caveats |
-| 5 | No policy is used until a person approves it | passed | `accounts-flow.test.ts`, "a policy is read" |
-| 6 | Placement file sorted, repeats left out, bad lines listed | passed | `placements.test.ts`. `accounts-flow.test.ts`, "a placement file" |
+| 5 | No policy is used until a person approves it | passed | `accounts-flow.test.ts`, "a policy is read". `honest.test.ts` and `journey.spec.ts` for the state and the points that the lines leave out |
+| 6 | Placement file sorted, repeats left out, bad lines listed | passed | `placements.test.ts`. `accounts-flow.test.ts`, "a placement file". Lines left out are kept and reported, `honest.test.ts` |
 | 7 | A link shows nothing before the date of birth matches | passed | `accounts-flow.test.ts`, "shows nothing before the date of birth" and "stops guessing after six tries". `share.test.ts` |
-| 8 | An application holds the account at once | passed | `accounts-flow.test.ts`, "every way to send, and every decision". `journey.spec.ts` |
+| 8 | An application holds the account at once | passed | `accounts-flow.test.ts`, "every way to send, and every decision". `journey.spec.ts`, "papers missing, a refusal and an appeal" |
 | 9 | Application, hospital form, hold list and report | passed | `accounts-flow.test.ts`, "the papers" |
 | 10 | Workspaces are kept apart | passed | `isolation.test.ts`, every address with an id and every method |
 | 11 | Plan limits, no pretend payments | passed | `plans.test.ts` |
@@ -34,8 +34,10 @@ Lighthouse on the production build, on this computer. Phone setting: home 90, ho
 
 ## Known limits
 - State law is out of scope. Some states ask for more than the federal rule.
-- The 30 days of written notice before collection steps isn't tracked. The agency has to keep that itself.
-- Scanned policies without a text layer aren't read. The lines can be typed in.
+- The deadline in a hospital's written notice counts only if someone adds it to the account. Without it, "Past the time to apply" can come too early, and the page says to check.
+- The federal rule has one more date that isn't tracked: a hospital that gave less than its best help without an application must give a reasonable time to ask for more.
+- The reader points at what it leaves out, but it can miss something. Since the last score it also reads separate limits for insured and uninsured patients and tables of what the patient pays. That was tested on made-up policies only and has no new score.
+- Scanned policies and pictures aren't read. The page says so for each picture it finds. The lines can be typed in.
 - About two dozen hospital and state sites refused automated requests, so their policies aren't in the measurement.
 - We wrote the answer keys for the measurement ourselves.
 - Market figures come mostly from search summaries, and `docs/MARKET.md` says which.

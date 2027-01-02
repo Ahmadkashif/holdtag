@@ -4,12 +4,12 @@ import type { Band, Family, Place, Policy } from "./types.ts";
 export const DAY = 86_400_000;
 export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
-/** 26 CFR 1.501(r)-6, read 2026-12-31. For non-profit hospitals. */
+/** 26 CFR 1.501(r)-6, and -1(b)(3) for the time to apply, read 2027-01-02. For non-profit hospitals. */
 export const federal = {
-  link: "https://www.law.cornell.edu/cfr/text/26/1.501%28r%29-6", cite: "26 CFR 1.501(r)-6", read: "2026-12-31",
+  link: "https://www.law.cornell.edu/cfr/text/26/1.501%28r%29-6", cite: "26 CFR 1.501(r)-6", read: "2027-01-02",
   /** Days from the first bill after discharge before credit reporting, a lawsuit, a lien or garnishing may start. */
   hold: 120,
-  /** Days from that bill in which the hospital must still take an application. */
+  /** Days from that bill in which the hospital must still take an application. A later deadline in its written notice counts instead. */
   apply: 240,
 };
 
@@ -37,10 +37,10 @@ export function check(policy: Policy, family: Family, balanceCents: number, plac
 export type Gate = "ask" | "late" | "undated" | "nopolicy";
 export type Dates = { gate: Gate; /** Last day of the listed time to apply. */ applyBy: string | null; /** First day on which the federal rule lets a non-profit hospital's collector start the listed steps. */ stepsFrom: string | null; daysLeft: number | null };
 
-/** What to do with a new placement before anyone is called. */
-export function gate(firstBill: string | null, policy: Policy | null, nonprofit: boolean, today: string): Dates {
+/** What to do with a new placement before anyone is called. `notice` is the deadline in the hospital's written notice, when it is known. */
+export function gate(firstBill: string | null, policy: Policy | null, nonprofit: boolean, today: string, notice: string | null = null): Dates {
   const days = policy ? Math.max(policy.windowDays, nonprofit ? federal.apply : 0) : nonprofit ? federal.apply : 0;
-  const applyBy = firstBill && days ? addDays(firstBill, days) : null, stepsFrom = firstBill && nonprofit ? addDays(firstBill, federal.hold) : null;
+  const later = (a: string, b: string | null) => (b && b > a ? b : a), applyBy = firstBill && days ? later(addDays(firstBill, days), notice) : null, stepsFrom = firstBill && nonprofit ? later(addDays(firstBill, federal.hold), notice && addDays(notice, 1)) : null;
   const daysLeft = applyBy ? Math.round((Date.parse(applyBy) - Date.parse(today)) / DAY) : null;
   return { gate: !policy ? "nopolicy" : !firstBill ? "undated" : daysLeft !== null && daysLeft < 0 ? "late" : "ask", applyBy, stepsFrom, daysLeft };
 }

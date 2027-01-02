@@ -23,15 +23,28 @@ const patch = (id: string, body: object) => send(`/api/accounts/${id}`, body, "P
 export function SentForm({ id, today }: { id: string; today: string }) {
   return <Form button="Mark as sent" action={async (v) => { await patch(id, { do: "sent", on: v.on, how: v.how }); reload(); }}><div className="two"><Field label="Day it was sent" name="on" type="date" defaultValue={today} max={today} /><p data-part="field"><label htmlFor="how">How</label><select id="how" name="how">{Object.entries(SENT).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></p></div></Form>;
 }
+/** Making a link asks nobody. This records the day it went out. */
+export function AskedForm({ id, today, button = "I sent this link" }: { id: string; today: string; button?: string }) {
+  return <Form button={button} action={async (v) => { await patch(id, { do: "asked", on: v.on }); reload(); }}><Field label="Day you sent it" name="on" type="date" defaultValue={today} max={today} /></Form>;
+}
+/** An application that isn't complete stays on hold until the day the hospital gave. */
+export function MissingForm({ id, today }: { id: string; today: string }) {
+  return <Form button="Record what is missing" action={async (v) => { await patch(id, { do: "missing", on: v.asked, papers: v.papers, until: v.until }); reload(); }}>
+    <p data-part="field"><label htmlFor="m-papers">What the hospital still needs</label><textarea id="m-papers" name="papers" rows={2} required maxLength={1000} aria-describedby="m-hint" /><small id="m-hint">The patient sees this on their page.</small></p>
+    <div className="two"><Field label="Day the hospital asked" name="asked" type="date" defaultValue={today} max={today} /><Field label="Last day it gave" name="until" type="date" min={today} /></div></Form>;
+}
+export function AppealForm({ id, today }: { id: string; today: string }) {
+  return <Form button="Record that it was sent again" action={async (v) => { await patch(id, { do: "appeal", on: v.again, how: v.how }); reload(); }}><div className="two"><Field label="Day it was sent again" name="again" type="date" defaultValue={today} max={today} /><p data-part="field"><label htmlFor="a-how">How</label><select id="a-how" name="how">{Object.entries(SENT).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></p></div></Form>;
+}
 export function DecidedForm({ id, today }: { id: string; today: string }) {
   const [what, setWhat] = useState("free");
   return <Form button="Record the decision" action={async (v) => { await patch(id, { do: "decided", on: v.on, what, owedCents: what === "part" ? cents(v.owed!) : null }); reload(); }}>
     <fieldset className="pick"><legend>What did the hospital decide?</legend>{Object.entries(DECIDED).map(([k, n]) => <label key={k}><input type="radio" name="what" value={k} checked={what === k} onChange={() => setWhat(k)} /> {n}</label>)}</fieldset>
     <div className="two"><Field label="Day of the decision" name="on" type="date" defaultValue={today} max={today} />{what === "part" && <Field label="Still owed, in dollars" name="owed" inputMode="decimal" />}</div></Form>;
 }
-export function FixForm({ now }: { now: { id: string; patient: string; born: string; balance_cents: number; first_bill: string | null; insured: number | null; note: string } }) {
-  return <Form button="Save changes" action={async (v) => { await patch(now.id, { do: "fix", patient: v.patient, born: v.born, balanceCents: cents(v.balance!), firstBill: v.bill || null, insured: v.insured === "" ? null : v.insured === "yes", note: v.note }); reload(); }}>
-    <div className="two"><Field label="Patient's name" name="patient" defaultValue={now.patient} maxLength={120} /><Field label="Date of birth" name="born" type="date" defaultValue={now.born} /><Field label="Balance, in dollars" name="balance" inputMode="decimal" defaultValue={(now.balance_cents / 100).toFixed(2)} /><Field label="Date of the first bill" name="bill" type="date" defaultValue={now.first_bill ?? ""} required={false} hint="The first bill after the patient left the hospital." />
+export function FixForm({ now }: { now: { id: string; patient: string; born: string; balance_cents: number; first_bill: string | null; insured: number | null; notice_until: string | null; note: string } }) {
+  return <Form button="Save changes" action={async (v) => { await patch(now.id, { do: "fix", patient: v.patient, born: v.born, balanceCents: cents(v.balance!), firstBill: v.bill || null, insured: v.insured === "" ? null : v.insured === "yes", note: v.note, notice: v.notice || null }); reload(); }}>
+    <div className="two"><Field label="Patient's name" name="patient" defaultValue={now.patient} maxLength={120} /><Field label="Date of birth" name="born" type="date" defaultValue={now.born} /><Field label="Balance, in dollars" name="balance" inputMode="decimal" defaultValue={(now.balance_cents / 100).toFixed(2)} /><Field label="Date of the first bill" name="bill" type="date" defaultValue={now.first_bill ?? ""} required={false} hint="The first bill after the patient left the hospital." /><Field label="Deadline in the hospital's written notice" name="notice" type="date" defaultValue={now.notice_until ?? ""} required={false} hint="If the notice gives a day to apply by. It counts when it is later than the listed days." />
       <p data-part="field"><label htmlFor="f-ins">Has insurance</label><select id="f-ins" name="insured" defaultValue={now.insured === null ? "" : now.insured ? "yes" : "no"}><option value="">Not known</option><option value="yes">Yes</option><option value="no">No</option></select></p></div>
     <p data-part="field"><label htmlFor="f-note">Note for your team</label><textarea id="f-note" name="note" rows={2} maxLength={1000} defaultValue={now.note} /></p></Form>;
 }

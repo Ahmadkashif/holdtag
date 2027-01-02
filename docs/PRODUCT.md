@@ -15,7 +15,7 @@ Port 5201, tests 5301.
 2. Add the agency's own notice to patients.
 3. Add a hospital and its policy PDF. The reader quotes each income line. A person checks and approves them.
 4. Add a placement file. Fix the columns if needed. Accounts go into piles.
-5. Make links for the pile, or ask three questions by phone.
+5. Make links for the pile, send them and record the day, or ask three questions by phone.
 6. The patient gives a date of birth, answers, sees what the policy says, and applies.
 7. The account goes on hold. Download the application, or the hospital's own form filled in, and send it.
 8. Record how it was sent and what the hospital decided. Undo if wrong.
@@ -29,7 +29,7 @@ Port 5201, tests 5301.
 5. No policy is used until a person has approved it.
 6. A placement file is sorted by what must happen next, repeated accounts are left out, and bad lines are listed with the reason.
 7. Before the date of birth matches, a link shows nothing about a hospital, a bill or a name. Guessing is limited.
-8. An application puts the account on hold at once, and only a decision or the patient takes it off.
+8. An application puts the account on hold at once, and only a decision, the patient, or papers that never came takes it off.
 9. The application, the hospital's form, the hold list and the report can be downloaded. The report has no names or incomes.
 10. No workspace can read or change another's data, files or links.
 11. Plan limits hold, and without Stripe keys nothing pretends to take money.

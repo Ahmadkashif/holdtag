@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { COLUMNS, type Column, guess, readRows, table } from "@/engine/placements";
 import { problems } from "@/engine/check";
+import type { Note } from "@/engine/read";
 import type { Band, Who } from "@/engine/types";
 import { ANSWERS } from "@/product/answers";
 import { many, money } from "@/product/words";
@@ -37,11 +38,11 @@ export function FileForm({ path, label, button }: { path: string; label: string;
 
 const WHO: Record<Who, string> = { all: "Every patient", uninsured: "No insurance", insured: "Has insurance" };
 /** The lines a person checks against the policy. Nothing is used until they press Approve. */
-export function BandsForm({ id, first, days, quotes }: { id: string; first: Band[]; days: number; quotes: { upTo: number; off: number; quote: string; page: number }[] }) {
+export function BandsForm({ id, first, days, quotes, notes = [], states }: { notes?: Note[]; /** Given when the hospital has no state yet. */ states?: [string, string][]; id: string; first: Band[]; days: number; quotes: { upTo: number; off: number; quote: string; page: number }[] }) {
   const [rows, setRows] = useState<(Omit<Band, "upTo" | "off"> & { upTo: string; off: string; key: number })[]>(() => (first.length ? first : [{ upTo: 200, off: 100, who: "all" as Who }]).map((b, key) => ({ who: b.who, upTo: first.length ? String(b.upTo) : "", off: first.length ? String(b.off) : "", key })));
   const set = (key: number, x: object) => setRows((r) => r.map((b) => (b.key === key ? { ...b, ...x } : b)));
   const bands = rows.map((r) => ({ upTo: +r.upTo, off: +r.off, who: r.who })), wrong = bands.every((b) => b.upTo && b.off) ? problems(bands) : [];
-  return <Form className="bands" button="Approve these lines" action={async (v) => { await send(`/api/hospitals/${id}/policy`, { bands, windowDays: +v.days! }, "PUT"); reload(); }}>
+  return <Form className="bands" button="Approve these lines" action={async (v) => { await send(`/api/hospitals/${id}/policy`, { bands, windowDays: +v.days!, looked: notes.map((n) => n.id).filter((n) => v[`n-${n}`] === "on"), state: v.state ?? "" }, "PUT"); reload(); }}>
     <ol>{rows.map((r, i) => { const q = quotes.find((x) => String(x.upTo) === r.upTo && String(x.off) === r.off); return <li key={r.key}>
       <p data-part="field"><label htmlFor={`u${r.key}`}>Income up to, % of poverty line</label><input id={`u${r.key}`} type="number" min={1} max={1000} step="any" required value={r.upTo} onChange={(e) => set(r.key, { upTo: e.target.value })} /></p>
       <p data-part="field"><label htmlFor={`o${r.key}`}>Taken off, %</label><input id={`o${r.key}`} type="number" min={1} max={100} step="any" required value={r.off} onChange={(e) => set(r.key, { off: e.target.value })} /></p>
@@ -49,6 +50,8 @@ export function BandsForm({ id, first, days, quotes }: { id: string; first: Band
       <button type="button" className="second" onClick={() => setRows(rows.filter((x) => x.key !== r.key))} aria-label={`Remove line ${i + 1}`}>Remove</button>{q && <blockquote>{q.quote}<cite>Page {q.page}</cite></blockquote>}</li>; })}</ol>
     <p><button type="button" className="second" onClick={() => setRows([...rows, { upTo: "", off: "", who: "all", key: Math.max(-1, ...rows.map((r) => r.key)) + 1 }])}>Add a line</button></p>
     <Field label="Days to apply, from the first bill" name="days" type="number" min={30} max={3650} defaultValue={days} hint="At least 240 for a non-profit hospital." />
+    {states && <p data-part="field"><label htmlFor="b-state">Hospital&apos;s state</label><select id="b-state" name="state" required defaultValue=""><option value="">Choose</option>{states.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select><small>Alaska and Hawaii have their own poverty guidelines.</small></p>}
+    {notes.length > 0 && <fieldset className="notes"><legend>What these lines leave out</legend><p>Look each one up in the policy, and tick it when you know what it means for your patients.</p><ul>{notes.map((n) => <li key={n.id}><label className="tick"><input type="checkbox" name={`n-${n.id}`} required /> {n.say}</label>{n.quote && <blockquote>{n.quote}{n.page && <cite>Page {n.page}</cite>}</blockquote>}</li>)}</ul></fieldset>}
     <p><label className="tick"><input type="checkbox" required /> I checked each line against the policy, and each percentage is what is taken off, not what the patient pays.</label></p>
     {wrong.length > 0 && <p className="flag">{wrong.join(" ")}</p>}</Form>;
 }
@@ -71,7 +74,11 @@ export function ImportForm({ hospitals, today }: { hospitals: [string, string][]
 }
 export function LinksButton({ n, today }: { n: number; today: string }) {
   const [say, setSay] = useState(""), [busy, setBusy] = useState(false);
-  return <span data-part="do"><button type="button" className="button" disabled={busy} onClick={async () => { setBusy(true); try { const o = await send<{ count: number; csv: string }>("/api/accounts"); save(o.csv, `Links ${today}.csv`); setSay(`${many(o.count, "link")} made. The file is in your downloads.`); setTimeout(reload, 1800); } catch (e) { setSay((e as Error).message); setBusy(false); } }}>Make {n > 500 ? "500 links" : many(n, "link")}</button><span role="status">{say}</span></span>;
+  return <span data-part="do"><button type="button" className="button" disabled={busy} onClick={async () => { setBusy(true); try { const o = await send<{ count: number; csv: string }>("/api/accounts"); save(o.csv, `Links ${today}.csv`); setSay(`${many(o.count, "link")} made. The file is in your downloads. Send them, then record the day.`); setTimeout(reload, 1800); } catch (e) { setSay((e as Error).message); setBusy(false); } }}>Make {n > 500 ? "500 links" : many(n, "link")}</button><span role="status">{say}</span></span>;
+}
+/** Making links asks nobody. This records the day they went out. */
+export function LinksSent({ n, today }: { n: number; today: string }) {
+  return <Form className="sentday" button={`I sent ${n === 1 ? "this link" : `these ${n} links`}`} action={async (v) => { await send("/api/accounts", { do: "asked", on: v.on }, "PATCH"); reload(); }}><Field label="Day you sent them" name="on" type="date" defaultValue={today} max={today} /></Form>;
 }
 export function RemoveFile({ id, name }: { id: string; name: string }) {
   const [ask, setAsk] = useState(""), [busy, setBusy] = useState(false);

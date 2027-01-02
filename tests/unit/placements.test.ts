@@ -5,7 +5,7 @@ describe("placement files", () => {
   it("finds the columns and reads the rows", () => {
     const t = table(text), map = guess(t[0]!); expect(map).toEqual({ ref: 0, patient: 1, born: 2, balance: 3, firstBill: 4, hospital: 5, insured: 6 });
     const r = readRows(t, map, "2026-12-31");
-    expect(r.good).toEqual([{ ref: "A1", patient: "Sample, Jordan", born: "1980-03-09", balanceCents: 234_000, firstBill: "2026-09-01", hospital: "Example General", insured: false }, { ref: "A2", patient: "Riley Example", born: "1975-12-01", balanceCents: 8850, firstBill: null, hospital: "Example General", insured: true }]);
+    expect(r.good).toEqual([{ ref: "A1", patient: "Sample, Jordan", born: "1980-03-09", balanceCents: 234_000, firstBill: "2026-09-01", hospital: "Example General", insured: false, notice: null }, { ref: "A2", patient: "Riley Example", born: "1975-12-01", balanceCents: 8850, firstBill: null, hospital: "Example General", insured: true, notice: null }]);
     expect(r.bad.map((b) => b.line)).toEqual([4, 5, 6, 7]);
   });
   it("reads tabs, semicolons and quotes with line breaks", () => { expect(table("a\tb\n1\t2")).toEqual([["a", "b"], ["1", "2"]]); expect(table('a;b\n"x\ny";"say ""hi"""')).toEqual([["a", "b"], ["x\ny", 'say "hi"']]); });
